@@ -115,3 +115,5 @@ footer{text-align:center;color:var(--mut);padding:22px 14px 34px}
 .draft-box{background:#fffbeb;border:1px dashed var(--amber);border-radius:13px;padding:12px;margin:10px 0}
 .invoice{border:2px dashed #a7f3d0;border-radius:15px;padding:15px;background:#f0fdf4}
 hr{border:0;border-top:1px solid var(--line);margin:18px 0}
+
+[hidden]{display:none!important}
