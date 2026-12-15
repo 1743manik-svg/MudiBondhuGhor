@@ -1,0 +1,1 @@
+{"description":"মুদি বন্ধু ঘর — স্মার্ট ই-কমার্স ওয়েবসাইট (Phase 1, free route)","engines":{"node":">=22.5"},"license":"UNLICENSED","main":"server.js","name":"mudi-bondhu-ghar-website","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
