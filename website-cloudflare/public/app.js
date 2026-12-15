@@ -1,379 +1,605 @@
-// মুদি বন্ধু ঘর — customer + admin frontend (vanilla JS)
-const $=s=>document.querySelector(s);
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const taka=n=>'৳'+Number(n||0).toLocaleString('bn-BD');
-let shopData=null, activeCat=0, isAdmin=false, cart=JSON.parse(localStorage.getItem('mbg_cart')||'{}');
-const STATUS_BN={new:'নতুন অর্ডার',accepted:'গ্রহণ করা হয়েছে',confirmed:'নিশ্চিত হয়েছে',packaging:'প্যাকেজিং চলছে',out_for_delivery:'ডেলিভারির জন্য পাঠানো হয়েছে',delivered:'ডেলিভারি সম্পন্ন',cancelled:'বাতিল'};
-const PAY_BN={Pending:'বাকি/যাচাই বাকি',Paid:'পরিশোধিত ✅',Failed:'ব্যর্থ',Refunded:'ফেরত দেওয়া হয়েছে'};
+// মুদি বন্ধু ঘর — approved-design frontend (emerald/amber), existing /api/* only.
+// ব্যানার ভিডিও: অ্যাডমিন ফোন থেকে ভিডিও বাছলে সঙ্গে সঙ্গে ব্যানারে চলবে।
+// ছোট ভিডিও (প্রায় ১.৪MB-এর নিচে) হলে banners.image_url-এ data URL হিসেবে
+// স্থায়ীভাবে রাখার চেষ্টা করা হয়; বড় ভিডিও স্থায়ী রাখতে আলাদা ফাইল
+// স্টোরেজ (যেমন R2) লাগবে — তখন ভিডিওটা শুধু ওইবারের জন্য চলবে।
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
+const tk = n => '৳' + bn(Number(n || 0).toLocaleString('en-IN'));
+const CAT_ICON = { 'চাল ও আটা': '🍚', 'ডাল ও মসলা': '🌶️', 'তেল ও ঘি': '🫙', 'চিনি ও লবণ': '🧂', 'গ্যাস সিলিন্ডার': '🛢️', 'নিত্যপ্রয়োজনীয়': '🧺' };
+const STATUS_BN = { new: 'নতুন অর্ডার', accepted: 'অর্ডার গ্রহণ করা হয়েছে', confirmed: 'অর্ডার নিশ্চিত হয়েছে', packaging: 'প্যাকেজিং চলছে', out_for_delivery: 'ডেলিভারির জন্য পাঠানো হয়েছে', delivered: 'ডেলিভারি সম্পন্ন হয়েছে', cancelled: 'বাতিল হয়েছে' };
 
-async function api(path,opts={}){
-  const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opts});
-  const d=await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error(d.error||'সমস্যা হয়েছে');
-  return d;
-}
-function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.remove('hidden'); setTimeout(()=>t.classList.add('hidden'),2600); }
-function show(view){
-  document.querySelectorAll('.view').forEach(v=>v.classList.add('hidden'));
-  $('#view-'+view).classList.remove('hidden');
-  window.scrollTo(0,0);
-  if(view==='cart') renderCart();
-  if(view==='admin') renderAdmin();
-}
-function cartCount(){ return Object.values(cart).reduce((a,b)=>a+b,0); }
-function saveCart(){ localStorage.setItem('mbg_cart',JSON.stringify(cart)); $('#cartCount').textContent=cartCount(); }
-function addToCart(id){ cart[id]=(cart[id]||0)+1; saveCart(); toast('কার্টে যোগ হয়েছে 🧺'); }
-function setQty(id,q){ if(q<=0) delete cart[id]; else cart[id]=q; saveCart(); renderCart(); }
+let shop = null, products = [], cart = JSON.parse(localStorage.getItem('mbg_cart') || '{}');
+let activeCat = 0, searchQ = '', isAdmin = false, adminName = '', bannerId = null;
 
-async function init(){
-  shopData=await api('/api/shop');
-  $('#announce').textContent=shopData.announcement||'';
-  $('#banners').innerHTML=shopData.banners.map(b=>`<div class="banner">${b.image_url?`<img src="${esc(b.image_url)}" alt="">`:''}<h2>${esc(b.title)}</h2><p>${esc(b.subtitle)}</p></div>`).join('');
-  $('#cats').innerHTML=`<button class="on" onclick="setCat(0,this)">সব পণ্য</button>`+
-    shopData.categories.map(c=>`<button onclick="setCat(${c.id},this)">${esc(c.name)}</button>`).join('');
-  $('#areaSelect').innerHTML=shopData.delivery_areas.map(a=>`<option value="${a.id}">${esc(a.name)} — ডেলিভারি ${a.charge===0?'ফ্রী':taka(a.charge)}</option>`).join('');
-  try{ isAdmin=!!(await api('/api/admin/status')).logged_in; }catch(e){ isAdmin=false; }
-  saveCart(); loadProducts();
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || 'কিছু একটা ভুল হয়েছে, আবার চেষ্টা করুন');
+  return data;
 }
-function setCat(id,btn){ activeCat=id; document.querySelectorAll('#cats button').forEach(b=>b.classList.remove('on')); btn.classList.add('on'); loadProducts(); }
-const EMOJI={'চাল ও আটা':'🍚','ডাল ও মসলা':'🫘','তেল ও ঘি':'🫙','চিনি ও লবণ':'🧂','গ্যাস সিলিন্ডার':'🔥','নিত্যপ্রয়োজনীয়':'🧺'};
-async function loadProducts(){
-  const q=encodeURIComponent($('#search').value.trim());
-  const {products}=await api(`/api/products?q=${q}&category=${activeCat}`);
-  $('#products').innerHTML=(isAdmin?`<button class="bigbtn primary" onclick="goAddProduct()">➕ নতুন পণ্য যোগ করুন (ছবিসহ)</button>`:'')+(products.length?products.map(p=>{
-    const price=(p.offer_price&&p.offer_price<p.sale_price)?p.offer_price:p.sale_price;
-    return `<div class="pcard">
-      ${p.image_url?`<img src="${esc(p.image_url)}" alt="${esc(p.name)}">`:`<div class="emoji">${EMOJI[p.category_name]||'🛒'}</div>`}
-      ${p.is_sample?'<span class="sampletag">নমুনা দাম</span>':''}
-      <h3>${esc(p.name)}</h3>
-      ${p.description?`<div class="stock">${esc(p.description)}</div>`:''}
-      <div><span class="price">${taka(price)}</span> ${price<p.sale_price?`<span class="oldprice">${taka(p.sale_price)}</span>`:''} <span class="stock">/ ${esc(p.unit)}</span></div>
-      <div class="stock">${p.stock>0?`স্টকে আছে: ${p.stock} ${esc(p.unit)}`:'স্টক শেষ'}</div>
-      <button class="bigbtn" onclick="productDetail(${p.id})">বিস্তারিত</button>
-      <button class="bigbtn primary" ${p.stock<=0?'disabled style="opacity:.4"':''} onclick="addToCart(${p.id})">🧺 কার্টে যোগ করুন</button>
-      ${isAdmin?`<button class="bigbtn" onclick="goEditProduct(${p.id})">✏️ Edit (শুধু অ্যাডমিন)</button>`:''}
-    </div>`;}).join(''):'<p>কোনো পণ্য পাওয়া যায়নি। অন্য নামে খুঁজুন বা কল করুন 01641-161446</p>');
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, 3200);
 }
-async function productDetail(id){
-  const {product:p}=await api('/api/products/'+id);
-  const price=(p.offer_price&&p.offer_price<p.sale_price)?p.offer_price:p.sale_price;
-  $('#view-product').innerHTML=`<button class="smallbtn" onclick="show('home')">← ফিরে যান</button>
-    <div class="card">${p.image_url?`<img src="${esc(p.image_url)}" style="width:100%;border-radius:16px">`:`<div style="font-size:80px;text-align:center">${EMOJI[p.category_name]||'🛒'}</div>`}
-    ${p.is_sample?'<span class="sampletag">নমুনা দাম — আসল দাম শীঘ্রই বসানো হবে</span>':''}
-    <h2>${esc(p.name)}</h2><p>${esc(p.description||'')}</p>
-    <p><span class="price">${taka(price)}</span> ${price<p.sale_price?`<span class="oldprice">${taka(p.sale_price)}</span>`:''} / ${esc(p.unit)}</p>
-    <p class="stock">স্টকে আছে: ${p.stock} ${esc(p.unit)} · ক্যাটাগরি: ${esc(p.category_name)}</p>
-    <button class="bigbtn primary" ${p.stock<=0?'disabled style="opacity:.4"':''} onclick="addToCart(${p.id});show('cart')">🧺 কার্টে যোগ করে অর্ডার করুন</button></div>`;
-  show('product');
+function showResult(el, html, isErr) {
+  el.innerHTML = `<div class="result${isErr ? ' err' : ''}">${html}</div>`;
 }
-async function renderCart(){
-  const items=Object.entries(cart).map(([id,qty])=>({product_id:+id,qty}));
-  if(!items.length){ $('#cartItems').innerHTML='<div class="card">কার্ট খালি। হোম থেকে পণ্য যোগ করুন।</div>'; $('#cartTotals').innerHTML=''; return; }
-  try{
-    const r=await api('/api/cart/quote',{method:'POST',body:JSON.stringify({items,area_id:+($('#areaSelect').value||0)})});
-    $('#cartItems').innerHTML=r.items.map(l=>`<div class="cartline">
-      <div><b>${esc(l.product_name)}</b><br>${taka(l.unit_price)} × ${l.qty} = <b>${taka(l.line_total)}</b></div>
-      <div class="qty"><button onclick="setQty(${l.product_id},${l.qty-1})">−</button><b>${l.qty}</b><button onclick="setQty(${l.product_id},${l.qty+1})">+</button></div>
-    </div>`).join('');
-    $('#cartTotals').innerHTML=`
-      <div class="totrow"><span>সাবটোটাল</span><span>${taka(r.subtotal)}</span></div>
-      <div class="totrow"><span>ডিসকাউন্ট</span><span>− ${taka(r.discount)}</span></div>
-      <div class="totrow"><span>ডেলিভারি চার্জ (${esc(r.area?r.area.name:'')})</span><span>${r.delivery_charge===0?'ফ্রী':taka(r.delivery_charge)}</span></div>
-      <div class="totrow grand"><span>সর্বমোট</span><span>${taka(r.total)}</span></div>
-      ${r.below_minimum?`<p class="warn">সর্বনিম্ন অর্ডার ${taka(r.min_order)}</p>`:''}`;
-  }catch(e){ $('#cartTotals').innerHTML=`<p class="warn">${esc(e.message)}</p>`; }
-}
-function invoiceHtml(o){
-  return `<div class="card">
-    <h2 style="text-align:center;margin:4px">🛒 মুদি বন্ধু ঘর</h2>
-    <p style="text-align:center;margin:2px">মাওনা, আনসার রোড, শ্রীপুর, গাজীপুর · 01641-161446</p>
-    <p><b>অর্ডার নম্বর:</b> ${esc(o.order_no)}<br><b>নাম:</b> ${esc(o.customer_name)} · <b>মোবাইল:</b> ${esc(o.mobile)}<br>
-    <b>ঠিকানা:</b> ${esc(o.address)} (${esc(o.area_name)})<br>
-    <b>অবস্থা:</b> <span class="status">${STATUS_BN[o.status]||o.status}</span>
-    <b>পেমেন্ট:</b> ${esc(o.payment_method)} — ${PAY_BN[o.payment_status]||o.payment_status}${o.txn_id?` (Txn: ${esc(o.txn_id)})`:''}</p>
-    <div class="tablewrap"><table><tr><th>পণ্য</th><th>পরিমাণ</th><th>দাম</th><th>মোট</th></tr>
-    ${o.items.map(i=>`<tr><td>${esc(i.product_name)}</td><td>${i.qty} ${esc(i.unit)}</td><td>${taka(i.unit_price)}</td><td>${taka(i.line_total)}</td></tr>`).join('')}
-    </table></div>
-    <div class="totrow"><span>সাবটোটাল</span><span>${taka(o.subtotal)}</span></div>
-    <div class="totrow"><span>ডিসকাউন্ট</span><span>− ${taka(o.discount)}</span></div>
-    <div class="totrow"><span>ডেলিভারি</span><span>${o.delivery_charge===0?'ফ্রী':taka(o.delivery_charge)}</span></div>
-    <div class="totrow grand"><span>সর্বমোট</span><span>${taka(o.total)}</span></div>
-    <div class="btnrow noprint">
-      <button class="bigbtn" onclick="window.print()">🖨️ প্রিন্ট / PDF</button>
-      <a class="bigbtn wa" target="_blank" rel="noopener" href="https://wa.me/8801641161446?text=${encodeURIComponent('আমার অর্ডার নম্বর: '+o.order_no+', মোট: ৳'+o.total)}">WhatsApp-এ পাঠান</a>
-    </div></div>`;
-}
-$('#checkoutForm').addEventListener('submit',async e=>{
-  e.preventDefault();
-  const f=new FormData(e.target);
-  const items=Object.entries(cart).map(([id,qty])=>({product_id:+id,qty}));
-  if(!items.length){ $('#checkoutMsg').textContent='কার্ট খালি'; return; }
-  try{
-    const {order}=await api('/api/orders',{method:'POST',body:JSON.stringify({
-      name:f.get('name'),mobile:f.get('mobile'),address:f.get('address'),area_id:+f.get('area_id'),
-      notes:f.get('notes'),payment_method:f.get('payment_method'),txn_id:f.get('txn_id'),items})});
-    cart={}; saveCart();
-    $('#view-invoice').innerHTML=`<div class="alert">✅ ধন্যবাদ! আপনার অর্ডার পেয়েছি। অর্ডার নম্বরটি সংরক্ষণ করুন: <b>${esc(order.order_no)}</b></div>`+invoiceHtml(order);
-    show('invoice');
-  }catch(err){ $('#checkoutMsg').textContent=err.message; }
-});
-$('#trackForm').addEventListener('submit',async e=>{
-  e.preventDefault(); const f=new FormData(e.target);
-  try{
-    const {order}=await api(`/api/orders/track?order_no=${encodeURIComponent(f.get('order_no'))}&mobile=${encodeURIComponent(f.get('mobile'))}`);
-    $('#trackMsg').textContent=''; $('#trackResult').innerHTML=invoiceHtml(order);
-  }catch(err){ $('#trackMsg').textContent=err.message; $('#trackResult').innerHTML=''; }
-});
-$('#complaintForm').addEventListener('submit',async e=>{
-  e.preventDefault(); const f=new FormData(e.target);
-  try{
-    const r=await api('/api/complaints',{method:'POST',body:JSON.stringify(Object.fromEntries(f))});
-    $('#complaintMsg').innerHTML=`✅ অভিযোগ জমা হয়েছে। অভিযোগ নম্বর: <b>${esc(r.complaint_no)}</b> — সংরক্ষণ করুন, মালিক উত্তর দিলে এখানে দেখতে পাবেন।`;
-    e.target.reset();
-  }catch(err){ $('#complaintMsg').textContent=err.message; }
-});
-$('#complaintTrackForm').addEventListener('submit',async e=>{
-  e.preventDefault(); const f=new FormData(e.target);
-  try{
-    const {complaint:c}=await api(`/api/complaints/track?complaint_no=${encodeURIComponent(f.get('complaint_no'))}&mobile=${encodeURIComponent(f.get('mobile'))}`);
-    const st={new:'নতুন',in_progress:'দেখা হচ্ছে',replied:'উত্তর দেওয়া হয়েছে',resolved:'সমাধান হয়েছে',closed:'বন্ধ'}[c.status]||c.status;
-    $('#complaintResult').innerHTML=`<div class="card"><b>${esc(c.complaint_no)}</b> · ${esc(c.type)} · অবস্থা: <span class="status">${st}</span><p>${esc(c.message)}</p>${c.reply?`<p><b>দোকানের উত্তর:</b> ${esc(c.reply)}</p>`:'<p>এখনো উত্তর দেওয়া হয়নি।</p>'}</div>`;
-  }catch(err){ $('#complaintResult').innerHTML=`<p class="warn">${esc(err.message)}</p>`; }
-});
-function toggleChat(){ $('#chatBox').classList.toggle('hidden'); }
-$('#chatForm').addEventListener('submit',async e=>{
-  e.preventDefault(); const inp=$('#chatInput'), msg=inp.value.trim(); if(!msg) return;
-  $('#chatMsgs').insertAdjacentHTML('beforeend',`<div class="cmsg me">${esc(msg)}</div>`); inp.value='';
-  try{ const r=await api('/api/assistant',{method:'POST',body:JSON.stringify({message:msg})});
-    $('#chatMsgs').insertAdjacentHTML('beforeend',`<div class="cmsg bot">${esc(r.reply)}</div>`);
-  }catch(err){ $('#chatMsgs').insertAdjacentHTML('beforeend',`<div class="cmsg bot">${esc(err.message)}</div>`); }
-  $('#chatMsgs').scrollTop=1e9;
-});
 
-let adminTab='dashboard';
-async function goEditProduct(id){ adminTab='products'; document.querySelectorAll('.view').forEach(v=>v.classList.add('hidden')); $('#view-admin').classList.remove('hidden'); await renderAdmin();
-  const {item}=await api('/api/admin/products/'+id); editProduct(item); }
-async function goAddProduct(){ adminTab='products'; document.querySelectorAll('.view').forEach(v=>v.classList.add('hidden')); $('#view-admin').classList.remove('hidden'); await renderAdmin();
-  window.scrollTo(0,0); toast('নতুন পণ্যের নাম, দাম ও ছবি দিন'); }
-/* ---------------- ADMIN ---------------- */
-async function renderAdmin(){
-  const el=$('#view-admin');
-  const st=await api('/api/admin/status');
-  if(st.setup_needed){
-    el.innerHTML=`<h2 class="secttl">🔐 প্রথমবার অ্যাডমিন তৈরি করুন</h2>
-    <form id="setupForm" class="card"><p>মালিকের জন্য পাসওয়ার্ড বসান। এটা কারো সঙ্গে শেয়ার করবেন না।</p>
-    <label>ইউজারনেম<input name="username" value="admin" required></label>
-    <label>নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)<input name="password" type="password" required></label>
-    <button class="bigbtn primary">অ্যাডমিন তৈরি করুন</button><p class="msg" id="setupMsg"></p></form>`;
-    $('#setupForm').onsubmit=async e=>{e.preventDefault();
-      try{ await api('/api/admin/setup',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))}); renderAdmin(); }
-      catch(err){ $('#setupMsg').textContent=err.message; }};
-    return;
+/* ---------- ব্যানার ---------- */
+function setBannerMedia(src) {
+  const v = $('#bannerVideo'), img = $('#bannerImg'), banner = $('#banner');
+  $('#bannerMsg').hidden = true;
+  if (!src) { v.hidden = true; img.hidden = true; banner.classList.remove('has-media'); $('#bannerControls').hidden = true; return; }
+  const isVideo = src.startsWith('data:video') || /\.(mp4|webm|mov|3gp|m4v)(\?|$)/i.test(src);
+  if (isVideo) {
+    img.hidden = true; v.hidden = false; banner.classList.add('has-media');
+    if (v.getAttribute('src') !== src) v.src = src;
+    v.muted = true; $('#soundBtn').textContent = '🔊 সাউন্ড চালু করুন';
+    $('#bannerControls').hidden = false;
+    v.play().then(() => $('#playPauseBtn').textContent = '⏸️ থামান')
+      .catch(() => { $('#playPauseBtn').textContent = '▶️ ভিডিও চালান'; });
+    v.onerror = () => {
+      const m = $('#bannerMsg');
+      m.textContent = 'এই ভিডিওটা এই ফোনের ব্রাউজারে চলছে না। MP4 ভিডিও দিলে সুন্দর চলবে।';
+      m.hidden = false;
+    };
+  } else {
+    v.pause(); v.hidden = true; img.src = src; img.hidden = false;
+    banner.classList.add('has-media'); $('#bannerControls').hidden = true;
   }
-  if(!st.logged_in){
-    el.innerHTML=`<h2 class="secttl">🔐 মালিকের লগইন</h2>
-    <form id="loginForm" class="card">
-    <label>ইউজারনেম<input name="username" value="admin" required></label>
-    <label>পাসওয়ার্ড<input name="password" type="password" required></label>
-    <button class="bigbtn primary">লগইন করুন</button><p class="msg" id="loginMsg"></p></form>`;
-    $('#loginForm').onsubmit=async e=>{e.preventDefault();
-      try{ await api('/api/admin/login',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))}); renderAdmin(); }
-      catch(err){ $('#loginMsg').textContent=err.message; }};
-    return;
-  }
-  const tabs=[['dashboard','📊 ড্যাশবোর্ড'],['orders','📦 অর্ডার'],['products','🛒 পণ্য'],['categories','🗂️ ক্যাটাগরি'],
-    ['complaints','📝 অভিযোগ'],['customers','👥 কাস্টমার'],['suppliers','🏭 সাপ্লায়ার'],['delivery','🚚 ডেলিভারি'],
-    ['banners','📣 ব্যানার'],['reports','📈 রিপোর্ট'],['backup','💾 ব্যাকআপ'],['audit','🧾 ইতিহাস']];
-  el.innerHTML=`<h2 class="secttl">👑 অ্যাডমিন প্যানেল (${esc(st.username)})</h2>
-    <div class="admintabs">${tabs.map(([k,l])=>`<button class="${adminTab===k?'on':''}" onclick="adminTab='${k}';renderAdmin()">${l}</button>`).join('')}
-    <button onclick="adminLogout()">🚪 লগআউট</button></div><div id="adminBody">লোড হচ্ছে…</div>`;
-  try{ await ADMIN[adminTab]($('#adminBody')); }
-  catch(e){ $('#adminBody').innerHTML=`<p class="warn">${esc(e.message)}</p>`; }
 }
-async function adminLogout(){ await api('/api/admin/logout',{method:'POST',body:'{}'}); renderAdmin(); }
-const field=(label,name,val='',type='text',extra='')=>`<label>${label}<input name="${name}" type="${type}" value="${esc(val??'')}" ${extra}></label>`;
-
-const ADMIN={
-  async dashboard(el){
-    const d=await api('/api/admin/dashboard');
-    el.innerHTML=`${d.sample_products?`<div class="alert">⚠️ ${d.sample_products}টি পণ্যে এখনো <b>নমুনা দাম</b> আছে। লাইভ করার আগে “পণ্য” ট্যাব থেকে আসল দাম ও স্টক বসান।</div>`:''}
-    <div class="statgrid">
-      <div class="stat"><b>${d.today_orders}</b>আজকের অর্ডার</div>
-      <div class="stat"><b>${taka(d.today_sales)}</b>আজকের বিক্রি</div>
-      <div class="stat"><b>${d.new_orders}</b>নতুন অর্ডার</div>
-      <div class="stat"><b>${d.new_complaints}</b>নতুন অভিযোগ</div>
-      <div class="stat"><b>${d.pending_payments}</b>পেমেন্ট যাচাই বাকি</div>
-      <div class="stat"><b>${d.total_products}</b>মোট পণ্য</div>
-    </div>
-    <div class="card"><h3>🤖 মুদি বন্ধু AI ম্যানেজার — পরামর্শ</h3>
-      ${d.sample_products?`<p>• ${d.sample_products}টি পণ্যে নমুনা দাম আছে — আসল দাম বসালে কাস্টমার বিশ্বাস করে অর্ডার করবে।</p>`:''}
-      ${d.low_stock.length?`<p>• ${d.low_stock.length}টি পণ্যের স্টক কম — আগে এগুলো তুলুন, নাহলে অর্ডার বাতিল হতে পারে।</p>`:'<p>• স্টক ঠিক আছে।</p>'}
-      ${d.new_complaints?`<p>• ${d.new_complaints}টি নতুন অভিযোগ আছে — অভিযোগ ট্যাবে AI-র খসড়া উত্তর দেখে অনুমতি দিয়ে রিপ্লাই দিন।</p>`:''}
-      ${d.pending_payments?`<p>• ${d.pending_payments}টি পেমেন্ট যাচাই বাকি — যাচাই করে Paid করুন।</p>`:''}
-      <p>• বেশি বিক্রির পণ্যে ছবি ও অফার দিলে অর্ডার বাড়তে পারে। AI শুধু পরামর্শ দেবে; দাম/স্টক/পেমেন্ট বদলাবে না আপনার অনুমতি ছাড়া।</p></div>
-    <div class="card"><h3>⚠️ কম স্টক (৫ বা তার কম)</h3>${d.low_stock.length?d.low_stock.map(p=>`<p>${esc(p.name)} — ${p.stock} ${esc(p.unit)}</p>`).join(''):'<p>সব পণ্যের স্টক ঠিক আছে।</p>'}</div>
-    <form id="annForm" class="card"><h3>📣 হোমপেজের ঘোষণা</h3>${field('ঘোষণা','announcement',shopData?shopData.announcement:'')}
-    <button class="bigbtn primary">সংরক্ষণ করুন</button></form>`;
-    $('#annForm').onsubmit=async e=>{e.preventDefault();
-      await api('/api/admin/settings',{method:'PATCH',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});
-      toast('ঘোষণা সংরক্ষণ হয়েছে'); init();};
-  },
-  async orders(el){
-    const {orders}=await api('/api/admin/orders');
-    el.innerHTML=orders.length?orders.map(o=>`<div class="card">
-      <b>${esc(o.order_no)}</b> · ${esc(o.customer_name)} · <a href="tel:${esc(o.mobile)}">${esc(o.mobile)}</a><br>
-      ${esc(o.address)} (${esc(o.area_name)}) ${o.notes?'· '+esc(o.notes):''}<br>
-      ${o.items.map(i=>`${esc(i.product_name)} ×${i.qty}`).join(', ')}<br>
-      মোট <b>${taka(o.total)}</b> · ${esc(o.payment_method)}${o.txn_id?' · Txn: '+esc(o.txn_id):''}
-      <label>অর্ডারের অবস্থা<select id="st-${o.id}">${Object.entries(STATUS_BN).map(([k,v])=>`<option value="${k}" ${o.status===k?'selected':''}>${v}</option>`).join('')}</select></label>
-      <label>পেমেন্টের অবস্থা (যাচাই করে Paid করুন)<select id="pay-${o.id}">${Object.entries(PAY_BN).map(([k,v])=>`<option value="${k}" ${o.payment_status===k?'selected':''}>${v}</option>`).join('')}</select></label>
-      <div class="btnrow"><button class="bigbtn primary" onclick="saveOrder(${o.id})">সংরক্ষণ করুন</button>
-      <a class="bigbtn wa" target="_blank" rel="noopener" href="https://wa.me/88${esc(o.mobile)}?text=${encodeURIComponent('আসসালামু আলাইকুম, মুদি বন্ধু ঘর থেকে বলছি। আপনার অর্ডার '+o.order_no+' সম্পর্কে…')}">WhatsApp করুন</a></div>
-    </div>`).join(''):'<div class="card">এখনো কোনো অর্ডার আসেনি।</div>';
-  },
-  async products(el){
-    const [{items},{items:cats}]=await Promise.all([api('/api/admin/products'),api('/api/admin/categories')]);
-    const catOpts=sel=>cats.map(c=>`<option value="${c.id}" ${sel===c.id?'selected':''}>${esc(c.name)}</option>`).join('');
-    el.innerHTML=`<form id="prodForm" class="card"><h3>➕ নতুন পণ্য / সম্পাদনা</h3>
-      <input type="hidden" name="id">
-      ${field('পণ্যের নাম *','name')}<label>ক্যাটাগরি<select name="category_id">${catOpts()}</select></label>
-      ${field('বিবরণ','description')}${field('বিক্রয়মূল্য (৳) *','sale_price','','number')}
-      ${field('ক্রয়মূল্য (৳) — কাস্টমার দেখবে না','cost_price','','number')}
-      ${field('অফার মূল্য (৳, না থাকলে খালি)','offer_price','','number')}
-      ${field('স্টক','stock','0','number')}${field('একক (কেজি/টি/বোতল…)','unit','টি')}
-      <label>পণ্যের ছবি (ফোন থেকে বেছে নিন)<input type="file" id="prodPhoto" accept="image/*"></label>
-      <img id="prodPhotoPrev" alt="" style="max-width:180px;border-radius:14px;display:none">
-      ${field('অথবা ছবির লিংক (URL, ঐচ্ছিক)','image_url')}
-      <label>অবস্থা<select name="active"><option value="1">চালু</option><option value="0">বন্ধ</option></select></label>
-      <label>নমুনা দাম?<select name="is_sample"><option value="0">না, আসল দাম</option><option value="1">হ্যাঁ, নমুনা</option></select></label>
-      <button class="bigbtn primary">সংরক্ষণ করুন</button><p class="msg" id="prodMsg"></p></form>
-      <div class="tablewrap card"><table><tr><th>পণ্য</th><th>দাম</th><th>ক্রয়</th><th>স্টক</th><th>অবস্থা</th><th></th></tr>
-      ${items.map(p=>`<tr><td>${esc(p.name)} ${p.is_sample?'<span class="sampletag">নমুনা</span>':''}</td><td>${taka(p.offer_price&&p.offer_price<p.sale_price?p.offer_price:p.sale_price)}</td>
-        <td>${taka(p.cost_price)}</td><td>${p.stock} ${esc(p.unit)}</td><td>${p.active?'চালু':'বন্ধ'}</td>
-        <td><button class="smallbtn" onclick='editProduct(${JSON.stringify(p)})'>সম্পাদনা</button>
-        <button class="smallbtn" onclick="delItem('products',${p.id})">বন্ধ করুন</button></td></tr>`).join('')}
-      </table></div>`;
-    $('#prodPhoto').onchange=e=>{const f=e.target.files[0]; if(!f)return;
-      const img=new Image(); img.onload=()=>{const c=document.createElement('canvas');
-        const sc=Math.min(1,800/Math.max(img.width,img.height));
-        c.width=Math.round(img.width*sc); c.height=Math.round(img.height*sc);
-        c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-        const url=c.toDataURL('image/jpeg',0.82);
-        document.querySelector('[name=image_url]').value=url;
-        const pv=$('#prodPhotoPrev'); pv.src=url; pv.style.display='block';};
-      img.src=URL.createObjectURL(f);};
-    $('#prodForm').onsubmit=async e=>{e.preventDefault();
-      const d=Object.fromEntries(new FormData(e.target)); const id=d.id; delete d.id;
-      try{ await api('/api/admin/products'+(id?'/'+id:''),{method:id?'PATCH':'POST',body:JSON.stringify(d)}); toast('পণ্য সংরক্ষণ হয়েছে'); renderAdmin(); init(); }
-      catch(err){ $('#prodMsg').textContent=err.message; }};
-  },
-  async categories(el){ el.innerHTML=await simpleCrud('categories','ক্যাটাগরি',[['name','নাম'],['sort','ক্রম','number']]); bindCrud('categories'); },
-  async suppliers(el){ el.innerHTML=await simpleCrud('suppliers','সাপ্লায়ার',[['name','নাম'],['mobile','মোবাইল'],['address','ঠিকানা'],['due','পাওনা/বাকি (৳)','number'],['note','নোট']]); bindCrud('suppliers'); },
-  async delivery(el){ el.innerHTML=await simpleCrud('delivery-areas','ডেলিভারি এলাকা',[['name','এলাকার নাম'],['charge','ডেলিভারি চার্জ (৳)','number'],['min_order','সর্বনিম্ন অর্ডার (৳)','number']]); bindCrud('delivery-areas'); },
-  async banners(el){ el.innerHTML=await simpleCrud('banners','বিজ্ঞাপন ব্যানার',[['title','শিরোনাম'],['subtitle','বিবরণ'],['image_url','ছবির লিংক (URL)'],['link','লিংক'],['sort','ক্রম','number']]); bindCrud('banners'); },
-  async complaints(el){
-    const {complaints}=await api('/api/admin/complaints');
-    el.innerHTML=complaints.length?complaints.map(c=>`<div class="card">
-      <b>${esc(c.complaint_no)}</b> · ${esc(c.name)} · <a href="tel:${esc(c.mobile)}">${esc(c.mobile)}</a><br>
-      ${esc(c.type)}${c.order_no?' · অর্ডার: '+esc(c.order_no):''}<p>${esc(c.message)}</p>
-      <label>অবস্থা<select id="cst-${c.id}">
-        ${[['new','নতুন'],['in_progress','দেখা হচ্ছে'],['replied','উত্তর দেওয়া হয়েছে'],['resolved','সমাধান হয়েছে'],['closed','বন্ধ']]
-          .map(([k,v])=>`<option value="${k}" ${c.status===k?'selected':''}>${v}</option>`).join('')}</select></label>
-      <div class="card"><b>🤖 AI-র খসড়া উত্তর</b><p id="aidraft-${c.id}">আসসালামু আলাইকুম ${esc(c.name)}, অভিযোগের জন্য দুঃখিত। আপনার বিষয়টি (${esc(c.type)}) আমরা দেখছি, খুব শীঘ্রই জানাচ্ছি। — মুদি বন্ধু ঘর, 01641-161446</p>
-      <button class="bigbtn" onclick="approveDraft(${c.id})">✅ অনুমতি দিলাম, এই উত্তর বসাও</button>
-      <p class="stock">আপনার অনুমতি ছাড়া AI কোনো রিপ্লাই পাঠাবে না।</p></div>
-      <label>আপনার উত্তর<textarea id="creply-${c.id}" rows="3">${esc(c.reply)}</textarea></label>
-      <button class="bigbtn primary" onclick="saveComplaint(${c.id})">উত্তর সংরক্ষণ করুন</button></div>`).join('')
-      :'<div class="card">কোনো অভিযোগ নেই।</div>';
-  },
-  async customers(el){
-    const {customers}=await api('/api/admin/customers');
-    el.innerHTML=`<div class="tablewrap card"><table><tr><th>নাম</th><th>মোবাইল</th><th>অর্ডার</th><th>মোট কেনাকাটা</th><th></th></tr>
-    ${customers.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.mobile)}</td><td>${c.orders}</td><td>${taka(c.total_spent)}</td>
-      <td><a class="smallbtn" href="tel:${esc(c.mobile)}">কল</a> <a class="smallbtn" target="_blank" rel="noopener" href="https://wa.me/88${esc(c.mobile)}">WhatsApp</a></td></tr>`).join('')}
-    </table></div>`;
-  },
-  async reports(el){
-    const r=await api('/api/admin/reports');
-    el.innerHTML=`<div class="statgrid">
-      <div class="stat"><b>${taka(r.confirmed_sales)}</b>নিশ্চিত বিক্রি</div>
-      <div class="stat"><b>${taka(r.profit)}</b>মোট লাভ (ক্রয়মূল্য বাদে)</div></div>
-      <div class="card"><h3>📅 দৈনিক বিক্রি (শেষ ১৪ দিন)</h3>
-      ${r.daily.length?r.daily.map(d=>`<div class="totrow"><span>${esc(d.day)} · ${d.orders} অর্ডার</span><span>${taka(d.sales)}</span></div>`).join(''):'<p>এখনো বিক্রি নেই।</p>'}</div>
-      <div class="card"><h3>🏆 বেশি বিক্রি হওয়া পণ্য</h3>
-      ${r.top_products.length?r.top_products.map(p=>`<div class="totrow"><span>${esc(p.product_name)} ×${p.qty}</span><span>${taka(p.sales)}</span></div>`).join(''):'<p>এখনো তথ্য নেই।</p>'}</div>
-      <div class="tablewrap card"><h3>📦 স্টক রিপোর্ট</h3><table><tr><th>পণ্য</th><th>স্টক</th><th>বিক্রয়মূল্য</th><th>ক্রয়মূল্য</th></tr>
-      ${r.stock.map(p=>`<tr><td>${esc(p.name)}</td><td>${p.stock} ${esc(p.unit)}</td><td>${taka(p.sale_price)}</td><td>${taka(p.cost_price)}</td></tr>`).join('')}</table></div>`;
-  },
-  async backup(el){
-    el.innerHTML=`<div class="card"><h3>💾 ব্যাকআপ</h3>
-      <p>সব পণ্য, অর্ডার, কাস্টমার ও অভিযোগের তথ্য একটি ফাইলে ডাউনলোড করুন। নিয়মিত ব্যাকআপ নিয়ে নিরাপদ জায়গায় রাখুন।</p>
-      <a class="bigbtn primary" href="/api/admin/backup" download>⬇️ ব্যাকআপ ডাউনলোড করুন</a>
-      <h3 style="margin-top:24px">ব্যাকআপ ফেরত আনুন</h3>
-      <p class="warn">⚠️ এতে বর্তমান তথ্য বদলে ব্যাকআপের তথ্য বসবে।</p>
-      <input type="file" id="backupFile" accept=".json">
-      <button class="bigbtn" onclick="importBackup()">⬆️ ব্যাকআপ ফেরত আনুন</button>
-      <p class="msg" id="backupMsg"></p></div>`;
-  },
-  async audit(el){
-    const {log}=await api('/api/admin/audit');
-    el.innerHTML=`<div class="tablewrap card"><table><tr><th>সময়</th><th>কে</th><th>কাজ</th><th>বিবরণ</th></tr>
-    ${log.map(l=>`<tr><td>${esc(l.created_at)}</td><td>${esc(l.admin)}</td><td>${esc(l.action)}</td><td>${esc(l.detail)}</td></tr>`).join('')}</table></div>`;
-  },
+$('#playPauseBtn').onclick = () => {
+  const v = $('#bannerVideo');
+  if (v.paused) { v.play(); $('#playPauseBtn').textContent = '⏸️ থামান'; }
+  else { v.pause(); $('#playPauseBtn').textContent = '▶️ ভিডিও চালান'; }
 };
-async function saveOrder(id){
-  try{ await api('/api/admin/orders/'+id,{method:'PATCH',body:JSON.stringify({status:$('#st-'+id).value,payment_status:$('#pay-'+id).value})});
-    toast('অর্ডার হালনাগাদ হয়েছে'); renderAdmin(); }
-  catch(e){ toast(e.message); }
+$('#soundBtn').onclick = () => {
+  const v = $('#bannerVideo');
+  v.muted = !v.muted;
+  if (!v.muted) v.play().catch(() => {});
+  $('#soundBtn').textContent = v.muted ? '🔊 সাউন্ড চালু করুন' : '🔇 সাউন্ড বন্ধ করুন';
+};
+$('#bannerEditBtn').onclick = () => {
+  if (!isAdmin) return openAdminLogin();
+  openBannerEditor();
+};
+function openBannerEditor() {
+  openModal(`
+    <h2>✏️ ব্যানার বদলান (শুধু অ্যাডমিন)</h2>
+    <div class="form-grid">
+      <input id="bnTitle" placeholder="ব্যানারের বড় লেখা" value="${esc($('#bannerTitle').textContent)}">
+      <input id="bnSubtitle" placeholder="ছোট লেখা" value="${esc($('#bannerSubtitle').textContent)}">
+    </div>
+    <p class="hint">ভিডিও/ছবি বাছুন — বাছলেই ব্যানারে চলবে। ছোট ভিডিও হলে স্থায়ীভাবে থেকে যাবে; বড় ভিডিও শুধু এইবার চলবে।</p>
+    <div class="row-btns">
+      <button class="big-btn amber-btn" id="bnPick">🎬 ভিডিও / ছবি বাছুন</button>
+      <button class="big-btn green" id="bnSave">লেখা সেভ করুন</button>
+      <button class="big-btn" id="bnClose" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
+    </div>`);
+  $('#bnClose').onclick = closeModal;
+  $('#bnPick').onclick = () => $('#bannerFile').click();
+  $('#bnSave').onclick = async () => {
+    try {
+      const payload = { title: $('#bnTitle').value, subtitle: $('#bnSubtitle').value };
+      if (bannerId) await api(`/api/admin/banners/${bannerId}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      else { const r = await api('/api/admin/banners', { method: 'POST', body: JSON.stringify({ ...payload, sort: 1, active: 1 }) }); bannerId = r.item.id; }
+      $('#bannerTitle').textContent = payload.title; $('#bannerSubtitle').textContent = payload.subtitle;
+      toast('✅ ব্যানারের লেখা সেভ হয়েছে'); closeModal();
+    } catch (e) { toast(e.message); }
+  };
 }
-function approveDraft(id){ $('#creply-'+id).value=$('#aidraft-'+id).textContent.trim();
-  $('#cst-'+id).value='replied'; toast('খসড়া বসানো হয়েছে — সংরক্ষণ চাপলেই রিপ্লাই যাবে'); }
-async function saveComplaint(id){
-  try{ await api('/api/admin/complaints/'+id,{method:'PATCH',body:JSON.stringify({status:$('#cst-'+id).value,reply:$('#creply-'+id).value})});
-    toast('উত্তর সংরক্ষণ হয়েছে'); renderAdmin(); }
-  catch(e){ toast(e.message); }
+$('#bannerFile').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  if (!/^(video|image)\//.test(file.type)) return toast('শুধু ভিডিও বা ছবি বাছুন');
+  closeModal();
+  setBannerMedia(URL.createObjectURL(file));
+  toast('🎬 ব্যানারে চলছে');
+  // ছোট ফাইল হলে স্থায়ীভাবে রাখার চেষ্টা (banners.image_url data URL)
+  try {
+    let dataUrl = null;
+    if (file.type.startsWith('image/')) dataUrl = await compressImage(file, 1200, 0.8);
+    else if (file.size <= 1400000) dataUrl = await fileToDataUrl(file);
+    if (dataUrl && bannerId) {
+      await api(`/api/admin/banners/${bannerId}`, { method: 'PATCH', body: JSON.stringify({ image_url: dataUrl }) });
+      toast('✅ ব্যানার স্থায়ীভাবে সেভ হয়েছে');
+    } else if (file.type.startsWith('video/')) {
+      const m = $('#bannerMsg');
+      m.textContent = 'ভিডিওটা বড়, তাই শুধু এইবার চলছে। ছোট MP4 ভিডিও দিলে স্থায়ীভাবে থেকে যাবে।';
+      m.hidden = false;
+    }
+  } catch (err) { /* চলমান ভিডিও থামবে না */ }
+};
+function fileToDataUrl(file) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
 }
-function editProduct(p){
-  const f=$('#prodForm');
-  for(const k of ['id','name','category_id','description','sale_price','cost_price','offer_price','stock','unit','image_url','active','is_sample'])
-    if(f.elements[k]) f.elements[k].value=p[k]??'';
-  window.scrollTo(0,0); toast('সম্পাদনার জন্য তথ্য বসানো হয়েছে');
+function compressImage(file, maxW, quality) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxW / img.width);
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      res(c.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = rej;
+    img.src = URL.createObjectURL(file);
+  });
 }
-async function delItem(table,id){
-  if(!confirm('বন্ধ/মুছে ফেলতে চান?')) return;
-  await api(`/api/admin/${table}/${id}`,{method:'DELETE'}); toast('হয়ে গেছে'); renderAdmin(); init();
+
+/* ---------- পণ্য ---------- */
+async function loadShop() {
+  shop = await api('/api/shop');
+  $('#announce').textContent = shop.announcement || '';
+  const b = (shop.banners || [])[0];
+  if (b) {
+    bannerId = b.id;
+    if (b.title) $('#bannerTitle').textContent = b.title;
+    if (b.subtitle) $('#bannerSubtitle').textContent = b.subtitle;
+    if (b.image_url) setBannerMedia(b.image_url);
+  }
+  $('#coArea').innerHTML = (shop.delivery_areas || []).map(a =>
+    `<option value="${a.id}">${esc(a.name)} — ডেলিভারি ${a.charge ? tk(a.charge) : 'ফ্রী'}</option>`).join('');
+  renderPills();
 }
-async function simpleCrud(table,title,fields){
-  const {items}=await api('/api/admin/'+table);
-  return `<form id="crudForm" class="card"><h3>➕ নতুন ${title}</h3><input type="hidden" name="id">
-    ${fields.map(([n,l,t])=>field(l,n,'',t||'text')).join('')}
-    <label>অবস্থা<select name="active"><option value="1">চালু</option><option value="0">বন্ধ</option></select></label>
-    <button class="bigbtn primary">সংরক্ষণ করুন</button><p class="msg" id="crudMsg"></p></form>
-    <div class="tablewrap card"><table><tr>${fields.map(([,l])=>`<th>${l}</th>`).join('')}<th>অবস্থা</th><th></th></tr>
-    ${items.map(it=>`<tr>${fields.map(([n])=>`<td>${esc(it[n]??'')}</td>`).join('')}<td>${it.active===undefined?'—':it.active?'চালু':'বন্ধ'}</td>
-      <td><button class="smallbtn" onclick='editCrud(${JSON.stringify(it)})'>সম্পাদনা</button>
-      <button class="smallbtn" onclick="delItem('${table}',${it.id})">বন্ধ/মুছুন</button></td></tr>`).join('')}
-    </table></div>`;
+function renderPills() {
+  const cats = [{ id: 0, name: 'সব পণ্য' }, ...(shop.categories || [])];
+  $('#categoryPills').innerHTML = cats.map(c =>
+    `<button class="pill${activeCat === c.id ? ' active' : ''}" data-cat="${c.id}">${CAT_ICON[c.name] || '🛍️'} ${esc(c.name)}</button>`).join('');
+  document.querySelectorAll('.pill').forEach(el => el.onclick = () => { activeCat = +el.dataset.cat; renderPills(); loadProducts(); });
 }
-function editCrud(it){
-  const f=$('#crudForm');
-  for(const k of Object.keys(it)) if(f.elements[k]) f.elements[k].value=it[k]??'';
-  window.scrollTo(0,0);
+async function loadProducts() {
+  const q = new URLSearchParams();
+  if (activeCat) q.set('category', activeCat);
+  if (searchQ) q.set('q', searchQ);
+  const r = await api('/api/products?' + q);
+  products = r.products;
+  renderProducts();
 }
-function bindCrud(table){
-  $('#crudForm').onsubmit=async e=>{e.preventDefault();
-    const d=Object.fromEntries(new FormData(e.target)); const id=d.id; delete d.id;
-    try{ await api('/api/admin/'+table+(id?'/'+id:''),{method:id?'PATCH':'POST',body:JSON.stringify(d)});
-      toast('সংরক্ষণ হয়েছে'); renderAdmin(); init(); }
-    catch(err){ $('#crudMsg').textContent=err.message; }};
+function priceHtml(p) {
+  const offer = p.offer_price && p.offer_price < p.sale_price;
+  return offer
+    ? `<span class="pprice">দাম: <b>${tk(p.offer_price)}</b> <s>${tk(p.sale_price)}</s></span>`
+    : `<span class="pprice">দাম: <b>${tk(p.sale_price)}</b></span>`;
 }
-async function importBackup(){
-  const file=$('#backupFile').files[0];
-  if(!file){ $('#backupMsg').textContent='আগে ব্যাকআপ ফাইল বেছে নিন'; return; }
-  if(!confirm('বর্তমান তথ্য বদলে যাবে। নিশ্চিত?')) return;
-  try{ const data=JSON.parse(await file.text());
-    await api('/api/admin/backup',{method:'POST',body:JSON.stringify(data)});
-    $('#backupMsg').textContent='✅ ব্যাকআপ ফেরত আনা হয়েছে'; init();
-  }catch(e){ $('#backupMsg').textContent=e.message; }
+function productCard(p) {
+  const offer = p.offer_price && p.offer_price < p.sale_price;
+  const pct = offer ? Math.round((1 - p.offer_price / p.sale_price) * 100) : 0;
+  return `<div class="pcard">
+    <div class="pphoto">
+      ${offer ? `<span class="offer-badge">${bn(pct)}% ছাড়</span>` : ''}
+      ${p.is_sample ? '<span class="sample-tag">নমুনা দাম</span>' : ''}
+      ${p.image_url ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}" loading="lazy">` : (CAT_ICON[p.category_name] || '🛍️')}
+    </div>
+    <div class="pbody">
+      <div class="pname">${esc(p.name)}</div>
+      ${p.description ? `<div class="pdesc">${esc(p.description)}</div>` : ''}
+      <div class="punit">${esc(p.unit || '')}</div>
+      ${priceHtml(p)}
+      <div class="pstock${p.stock <= 0 ? ' out' : ''}">${p.stock > 0 ? `স্টকে আছে: ${bn(p.stock)} ${esc(p.unit || '')}` : 'স্টক শেষ'}</div>
+      <button class="add-btn" data-add="${p.id}" ${p.stock <= 0 ? 'disabled' : ''}>🧺 কার্টে যোগ করুন</button>
+      ${isAdmin ? `<button class="edit-btn" data-edit="${p.id}">✏️ Edit (শুধু অ্যাডমিন)</button>` : ''}
+    </div>
+  </div>`;
 }
-init().catch(e=>toast(e.message));
+function renderProducts() {
+  const box = $('#products');
+  $('#emptyMsg').hidden = products.length > 0;
+  if (!products.length) { box.innerHTML = ''; return; }
+  if (activeCat || searchQ) {
+    box.innerHTML = `<div class="grid">${products.map(productCard).join('')}</div>`;
+  } else {
+    box.innerHTML = (shop.categories || []).map(c => {
+      const items = products.filter(p => p.category_id === c.id);
+      if (!items.length) return '';
+      return `<h2 class="cat-title">${CAT_ICON[c.name] || '🛍️'} ${esc(c.name)}</h2><div class="grid">${items.map(productCard).join('')}</div>`;
+    }).join('') + (() => {
+      const rest = products.filter(p => !(shop.categories || []).some(c => c.id === p.category_id));
+      return rest.length ? `<h2 class="cat-title">🛍️ অন্যান্য</h2><div class="grid">${rest.map(productCard).join('')}</div>` : '';
+    })();
+  }
+  box.querySelectorAll('[data-add]').forEach(el => el.onclick = () => addToCart(+el.dataset.add));
+  box.querySelectorAll('[data-edit]').forEach(el => el.onclick = () => {
+    if (!isAdmin) return openAdminLogin();
+    openProductEditor(products.find(p => p.id === +el.dataset.edit));
+  });
+}
+let searchTimer;
+$('#searchInput').oninput = e => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { searchQ = e.target.value.trim(); loadProducts().catch(err => toast(err.message)); }, 300);
+};
+
+/* ---------- কার্ট ---------- */
+function saveCart() { localStorage.setItem('mbg_cart', JSON.stringify(cart)); updateCartCount(); }
+function updateCartCount() {
+  $('#cartCount').textContent = bn(Object.values(cart).reduce((a, b) => a + b, 0));
+}
+function addToCart(id) {
+  cart[id] = (cart[id] || 0) + 1; saveCart();
+  const p = products.find(x => x.id === id);
+  toast(`🧺 কার্টে যোগ হয়েছে: ${p ? p.name : ''}`);
+}
+function openCart() { $('#cartDrawer').hidden = false; $('#drawerBackdrop').hidden = false; renderCart(); }
+function closeCart() { $('#cartDrawer').hidden = true; $('#drawerBackdrop').hidden = true; }
+$('#cartBtn').onclick = openCart;
+$('#cartClose').onclick = closeCart;
+$('#drawerBackdrop').onclick = closeCart;
+async function renderCart() {
+  const ids = Object.keys(cart).filter(id => cart[id] > 0);
+  const box = $('#cartItems'), sum = $('#cartSummary');
+  if (!ids.length) {
+    box.innerHTML = '<p class="empty">কার্ট খালি। পণ্য যোগ করুন।</p>';
+    sum.innerHTML = ''; $('#checkoutBox').style.display = 'none'; return;
+  }
+  $('#checkoutBox').style.display = '';
+  box.innerHTML = ids.map(id => {
+    const p = products.find(x => x.id === +id) || { name: 'পণ্য #' + id, unit: '', sale_price: 0 };
+    const price = (p.offer_price && p.offer_price < p.sale_price) ? p.offer_price : p.sale_price;
+    return `<div class="cart-line">
+      <div class="info"><b>${esc(p.name)}</b><br><small>${tk(price)} × ${bn(cart[id])} = ${tk(price * cart[id])}</small></div>
+      <div class="qty-ctl">
+        <button data-dec="${id}">−</button><b>${bn(cart[id])}</b><button data-inc="${id}">+</button>
+      </div></div>`;
+  }).join('');
+  box.querySelectorAll('[data-inc]').forEach(el => el.onclick = () => { cart[el.dataset.inc]++; saveCart(); renderCart(); });
+  box.querySelectorAll('[data-dec]').forEach(el => el.onclick = () => {
+    const id = el.dataset.dec; cart[id]--; if (cart[id] <= 0) delete cart[id]; saveCart(); renderCart();
+  });
+  try {
+    const q = await api('/api/cart/quote', {
+      method: 'POST',
+      body: JSON.stringify({ items: ids.map(id => ({ product_id: +id, qty: cart[id] })), area_id: +$('#coArea').value || undefined }),
+    });
+    sum.innerHTML = `<div class="summary">
+      <div><span>মোট দাম</span><span>${tk(q.subtotal)}</span></div>
+      ${q.discount ? `<div><span>ছাড়</span><span>− ${tk(q.discount)}</span></div>` : ''}
+      <div><span>ডেলিভারি চার্জ</span><span>${q.delivery_charge ? tk(q.delivery_charge) : 'ফ্রী'}</span></div>
+      <div class="total"><span>সর্বমোট</span><span>${tk(q.total)}</span></div>
+    </div>`;
+  } catch (e) { sum.innerHTML = `<div class="result err">${esc(e.message)}</div>`; }
+}
+$('#coArea').onchange = renderCart;
+$('#coPayment').onchange = e => { $('#txnBox').hidden = e.target.value === 'COD'; };
+$('#placeOrderBtn').onclick = async () => {
+  const ids = Object.keys(cart).filter(id => cart[id] > 0);
+  if (!ids.length) return toast('কার্ট খালি');
+  const btn = $('#placeOrderBtn'); btn.disabled = true; btn.textContent = 'অর্ডার পাঠানো হচ্ছে…';
+  try {
+    const r = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: $('#coName').value, mobile: $('#coMobile').value, address: $('#coAddress').value,
+        area_id: +$('#coArea').value || undefined, notes: $('#coNotes').value,
+        payment_method: $('#coPayment').value, txn_id: $('#coTxn').value,
+        items: ids.map(id => ({ product_id: +id, qty: cart[id] })),
+      }),
+    });
+    cart = {}; saveCart();
+    $('#cartItems').innerHTML = ''; $('#cartSummary').innerHTML = '';
+    showResult($('#orderResult'), invoiceHtml(r.order, true));
+    toast('✅ অর্ডার হয়ে গেছে!');
+  } catch (e) { showResult($('#orderResult'), esc(e.message), true); }
+  btn.disabled = false; btn.textContent = '✅ অর্ডার নিশ্চিত করুন';
+};
+function invoiceHtml(o, fresh) {
+  return `<div class="invoice">
+    <h3>${fresh ? '🎉 অর্ডার সফল!' : '📦 অর্ডারের বিবরণ'}</h3>
+    <p>অর্ডার নম্বর: <b>${esc(o.order_no)}</b><br>
+    অবস্থা: <b>${esc(STATUS_BN[o.status] || o.status)}</b> • পেমেন্ট: <b>${esc(o.payment_status)}</b><br>
+    নাম: ${esc(o.customer_name)} • মোবাইল: ${esc(o.mobile)}<br>
+    ঠিকানা: ${esc(o.address)}${o.area_name ? ' (' + esc(o.area_name) + ')' : ''}</p>
+    ${(o.items || []).map(i => `<div style="display:flex;justify-content:space-between"><span>${esc(i.product_name)} × ${bn(i.qty)}</span><span>${tk(i.line_total)}</span></div>`).join('')}
+    <hr>
+    <div style="display:flex;justify-content:space-between"><span>মোট</span><span>${tk(o.subtotal)}</span></div>
+    ${o.discount ? `<div style="display:flex;justify-content:space-between"><span>ছাড়</span><span>− ${tk(o.discount)}</span></div>` : ''}
+    <div style="display:flex;justify-content:space-between"><span>ডেলিভারি</span><span>${o.delivery_charge ? tk(o.delivery_charge) : 'ফ্রী'}</span></div>
+    <div style="display:flex;justify-content:space-between;font-weight:700;font-size:19px"><span>সর্বমোট</span><span>${tk(o.total)}</span></div>
+    <p class="hint">অর্ডার নম্বরটা মনে রাখুন। যেকোনো প্রয়োজনে কল/WhatsApp: 01641-161446</p>
+  </div>`;
+}
+
+/* ---------- ট্র্যাক / সহকারী / অভিযোগ ---------- */
+$('#trackBtn').onclick = async () => {
+  try {
+    const r = await api(`/api/orders/track?order_no=${encodeURIComponent($('#trackOrderNo').value.trim())}&mobile=${encodeURIComponent($('#trackMobile').value.trim())}`);
+    showResult($('#trackResult'), invoiceHtml(r.order, false));
+  } catch (e) { showResult($('#trackResult'), esc(e.message), true); }
+};
+$('#assistantBtn').onclick = async () => {
+  try {
+    const r = await api('/api/assistant', { method: 'POST', body: JSON.stringify({ message: $('#assistantInput').value }) });
+    showResult($('#assistantResult'), '🤖 ' + esc(r.reply));
+  } catch (e) { showResult($('#assistantResult'), esc(e.message), true); }
+};
+$('#cmpBtn').onclick = async () => {
+  try {
+    const r = await api('/api/complaints', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: $('#cmpName').value, mobile: $('#cmpMobile').value, order_no: $('#cmpOrderNo').value,
+        type: $('#cmpType').value, message: $('#cmpMessage').value,
+      }),
+    });
+    showResult($('#cmpResult'), `✅ অভিযোগ জমা হয়েছে। আপনার অভিযোগ নম্বর: <b>${esc(r.complaint_no)}</b> — মালিক দেখে উত্তর দেবেন। নম্বরটা মনে রাখুন।`);
+    $('#cmpMessage').value = '';
+  } catch (e) { showResult($('#cmpResult'), esc(e.message), true); }
+};
+$('#cmpTrackBtn').onclick = async () => {
+  try {
+    const r = await api(`/api/complaints/track?complaint_no=${encodeURIComponent($('#cmpTrackNo').value.trim())}&mobile=${encodeURIComponent($('#cmpTrackMobile').value.trim())}`);
+    const c = r.complaint;
+    showResult($('#cmpTrackResult'), `<b>${esc(c.complaint_no)}</b> (${esc(c.type)})<br>আপনার অভিযোগ: ${esc(c.message)}<br>অবস্থা: <b>${esc(c.status)}</b>${c.reply ? `<br>মালিকের উত্তর: <b>${esc(c.reply)}</b>` : '<br>এখনো উত্তর দেওয়া হয়নি।'}`);
+  } catch (e) { showResult($('#cmpTrackResult'), esc(e.message), true); }
+};
+
+/* ---------- মডাল ---------- */
+function openModal(html) { $('#modalBox').innerHTML = html; $('#modalBackdrop').hidden = false; }
+function closeModal() { $('#modalBackdrop').hidden = true; }
+$('#modalBackdrop').addEventListener('click', e => { if (e.target.id === 'modalBackdrop') closeModal(); });
+
+/* ---------- অ্যাডমিন ---------- */
+async function refreshAdminStatus() {
+  try {
+    const s = await api('/api/admin/status');
+    isAdmin = !!s.logged_in; adminName = s.username || '';
+    $('#bannerEditBtn').hidden = !isAdmin;
+    return s;
+  } catch (e) { return { setup_needed: false, logged_in: false }; }
+}
+$('#ownerBtn').onclick = async () => {
+  const s = await refreshAdminStatus();
+  if (s.logged_in) { showAdminPanel(); document.querySelector('#adminPanel').scrollIntoView({ behavior: 'smooth' }); }
+  else openAdminLogin(s);
+};
+async function openAdminLogin(known) {
+  const s = known || await refreshAdminStatus();
+  if (s.setup_needed) {
+    openModal(`
+      <h2>🔐 অ্যাডমিন তৈরি করুন</h2>
+      <p class="hint">প্রথমবার নিজের ইউজারনেম ও গোপন পাসওয়ার্ড বানান। এরপর আর কেউ অ্যাডমিন বানাতে পারবে না। পাসওয়ার্ড কারো সঙ্গে ভাগ করবেন না।</p>
+      <div class="form-grid">
+        <input id="admUser" value="admin" placeholder="ইউজারনেম">
+        <input id="admPass" type="password" placeholder="গোপন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)">
+      </div>
+      <div class="row-btns">
+        <button class="big-btn green" id="admSetupBtn">অ্যাডমিন তৈরি করুন</button>
+        <button class="big-btn" id="admCancel" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
+      </div><div id="admMsg"></div>`);
+    $('#admCancel').onclick = closeModal;
+    $('#admSetupBtn').onclick = async () => {
+      try {
+        await api('/api/admin/setup', { method: 'POST', body: JSON.stringify({ username: $('#admUser').value, password: $('#admPass').value }) });
+        await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ username: $('#admUser').value, password: $('#admPass').value }) });
+        await refreshAdminStatus(); closeModal(); renderProducts();
+        toast('✅ অ্যাডমিন তৈরি ও লগইন হয়েছে');
+        showAdminPanel();
+      } catch (e) { showResult($('#admMsg'), esc(e.message), true); }
+    };
+  } else {
+    openModal(`
+      <h2>🔐 মালিকের লগইন</h2>
+      <div class="form-grid">
+        <input id="admUser" value="admin" placeholder="ইউজারনেম">
+        <input id="admPass" type="password" placeholder="পাসওয়ার্ড">
+      </div>
+      <div class="row-btns">
+        <button class="big-btn green" id="admLoginBtn">লগইন করুন</button>
+        <button class="big-btn" id="admCancel" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
+      </div><div id="admMsg"></div>`);
+    $('#admCancel').onclick = closeModal;
+    $('#admLoginBtn').onclick = async () => {
+      try {
+        await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ username: $('#admUser').value, password: $('#admPass').value }) });
+        await refreshAdminStatus(); closeModal(); renderProducts();
+        toast('✅ লগইন হয়েছে');
+        showAdminPanel();
+      } catch (e) { showResult($('#admMsg'), esc(e.message), true); }
+    };
+  }
+}
+async function showAdminPanel() {
+  const panel = $('#adminPanel'); panel.hidden = false;
+  panel.innerHTML = '<h2>👑 মালিকের প্যানেল</h2><p>লোড হচ্ছে…</p>';
+  try {
+    const d = await api('/api/admin/dashboard');
+    const advice = [];
+    if (d.sample_products) advice.push(`⚠️ ${bn(d.sample_products)}টি পণ্যে এখনো নমুনা দাম আছে — আসল দাম/স্টক বসিয়ে “নমুনা” চিহ্ন তুলে দিন, তারপর কাস্টমারকে লিংক দিন।`);
+    if (d.new_orders) advice.push(`📦 ${bn(d.new_orders)}টি নতুন অর্ডার এসেছে — অর্ডার ট্যাব থেকে নিশ্চিত করুন।`);
+    if (d.new_complaints) advice.push(`📝 ${bn(d.new_complaints)}টি নতুন অভিযোগ — AI খসড়া উত্তর দেখে অনুমতি দিয়ে পাঠান।`);
+    if (d.pending_payments) advice.push(`💳 ${bn(d.pending_payments)}টি পেমেন্ট যাচাই বাকি — ট্রানজ্যাকশন আইডি মিলিয়ে Paid করুন।`);
+    if ((d.low_stock || []).length) advice.push(`📉 স্টক কম: ${d.low_stock.map(p => `${esc(p.name)} (${bn(p.stock)} ${esc(p.unit)})`).join(', ')}`);
+    if (!advice.length) advice.push('✅ সব ঠিক আছে। নতুন পণ্যের ছবি ও অফার দিলে বিক্রি বাড়তে পারে।');
+    panel.innerHTML = `
+      <h2>👑 মালিকের প্যানেল <small>(${esc(adminName)})</small></h2>
+      <div class="stat-grid">
+        <div class="stat"><b>${bn(d.today_orders)}</b>আজকের অর্ডার</div>
+        <div class="stat"><b>${tk(d.today_sales)}</b>আজকের বিক্রি</div>
+        <div class="stat"><b>${bn(d.new_orders)}</b>নতুন অর্ডার</div>
+        <div class="stat"><b>${bn(d.new_complaints)}</b>নতুন অভিযোগ</div>
+        <div class="stat"><b>${bn(d.total_products)}</b>মোট পণ্য</div>
+        <div class="stat"><b>${bn(d.sample_products)}</b>নমুনা দামের পণ্য</div>
+        <div class="stat"><b>${bn(d.pending_payments)}</b>পেমেন্ট যাচাই বাকি</div>
+        <div class="stat"><b>${bn((d.low_stock || []).length)}</b>কম স্টকের পণ্য</div>
+      </div>
+      <div class="ai-card"><h3>🤖 মুদি বন্ধু AI ম্যানেজারের পরামর্শ</h3>
+        ${advice.map(a => `<p>${a}</p>`).join('')}
+        <p class="hint">AI আপনার অনুমতি ছাড়া দাম, স্টক বা পেমেন্ট বদলাবে না।</p>
+      </div>
+      <div class="form-grid">
+        <label class="fld-label">উপরের ঘোষণা লেখা</label>
+        <input id="annInput" value="${esc(shop.announcement || '')}">
+      </div>
+      <button class="small-btn" id="annSave">ঘোষণা সেভ করুন</button>
+      <button class="small-btn amber" id="addProductBtn">➕ নতুন পণ্য যোগ করুন (ছবিসহ)</button>
+      <button class="small-btn ghost" id="logoutBtn">লগআউট</button>
+      <div class="admin-tabs">
+        <button data-tab="orders" class="active">📦 অর্ডার</button>
+        <button data-tab="complaints">📝 অভিযোগ</button>
+        <button data-tab="products">🛍️ পণ্য</button>
+      </div>
+      <div id="adminTabBody"></div>`;
+    $('#annSave').onclick = async () => {
+      try {
+        await api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify({ announcement: $('#annInput').value }) });
+        shop.announcement = $('#annInput').value; $('#announce').textContent = shop.announcement;
+        toast('✅ ঘোষণা সেভ হয়েছে');
+      } catch (e) { toast(e.message); }
+    };
+    $('#addProductBtn').onclick = () => openProductEditor(null);
+    $('#logoutBtn').onclick = async () => {
+      await api('/api/admin/logout', { method: 'POST', body: '{}' }).catch(() => {});
+      isAdmin = false; panel.hidden = true; $('#bannerEditBtn').hidden = true; renderProducts();
+      toast('লগআউট হয়েছে');
+    };
+    panel.querySelectorAll('[data-tab]').forEach(el => el.onclick = () => {
+      panel.querySelectorAll('[data-tab]').forEach(x => x.classList.remove('active'));
+      el.classList.add('active');
+      adminTab(el.dataset.tab);
+    });
+    adminTab('orders');
+  } catch (e) {
+    panel.innerHTML = `<h2>👑 মালিকের প্যানেল</h2><div class="result err">${esc(e.message)}</div>`;
+  }
+}
+async function adminTab(tab) {
+  const body = $('#adminTabBody'); if (!body) return;
+  body.innerHTML = '<p>লোড হচ্ছে…</p>';
+  try {
+    if (tab === 'orders') {
+      const r = await api('/api/admin/orders');
+      body.innerHTML = r.orders.length ? r.orders.map(o => `
+        <div class="admin-item">
+          <b>${esc(o.order_no)}</b> — ${esc(o.customer_name)} (${esc(o.mobile)})<br>
+          ${esc(o.address)}<br>
+          ${(o.items || []).map(i => `${esc(i.product_name)} × ${bn(i.qty)}`).join(', ')}<br>
+          মোট: <b>${tk(o.total)}</b> • ${esc(o.payment_method)}${o.txn_id ? ' • Txn: ' + esc(o.txn_id) : ''}
+          <div>
+            <select id="ost-${o.id}">${Object.keys(STATUS_BN).map(s => `<option value="${s}"${o.status === s ? ' selected' : ''}>${STATUS_BN[s]}</option>`).join('')}</select>
+            <select id="opay-${o.id}">${['Pending', 'Paid', 'Failed', 'Refunded'].map(s => `<option${o.payment_status === s ? ' selected' : ''}>${s}</option>`).join('')}</select>
+            <button class="small-btn" data-osave="${o.id}">সেভ করুন</button>
+          </div>
+        </div>`).join('') : '<p>এখনো কোনো অর্ডার নেই।</p>';
+      body.querySelectorAll('[data-osave]').forEach(el => el.onclick = async () => {
+        try {
+          await api(`/api/admin/orders/${el.dataset.osave}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: $('#ost-' + el.dataset.osave).value, payment_status: $('#opay-' + el.dataset.osave).value }),
+          });
+          toast('✅ অর্ডার আপডেট হয়েছে'); loadProducts();
+        } catch (e) { toast(e.message); }
+      });
+    } else if (tab === 'complaints') {
+      const r = await api('/api/admin/complaints');
+      body.innerHTML = r.complaints.length ? r.complaints.map(c => `
+        <div class="admin-item">
+          <b>${esc(c.complaint_no)}</b> — ${esc(c.name)} (${esc(c.mobile)}) • ${esc(c.type)}<br>
+          ${esc(c.message)}<br><small>অবস্থা: ${esc(c.status)}${c.reply ? ' • উত্তর: ' + esc(c.reply) : ''}</small>
+          <div class="draft-box">
+            <b>🤖 AI খসড়া উত্তর</b>
+            <p id="draft-${c.id}">${esc(aiDraft(c))}</p>
+            <button class="small-btn amber" data-approve="${c.id}">✅ অনুমতি দিলাম, এই উত্তর বসাও</button>
+            <button class="small-btn ghost" data-reject="${c.id}">❌ বাদ দিন</button>
+          </div>
+          <div class="form-grid"><textarea id="creply-${c.id}" rows="2" placeholder="আপনার উত্তর লিখুন">${esc(c.reply || '')}</textarea></div>
+          <select id="cstatus-${c.id}">${['new', 'in_progress', 'replied', 'resolved', 'closed'].map(s => `<option${c.status === s ? ' selected' : ''}>${s}</option>`).join('')}</select>
+          <button class="small-btn" data-csave="${c.id}">উত্তর পাঠান / সেভ করুন</button>
+        </div>`).join('') : '<p>কোনো অভিযোগ নেই।</p>';
+      body.querySelectorAll('[data-approve]').forEach(el => el.onclick = () => {
+        $('#creply-' + el.dataset.approve).value = $('#draft-' + el.dataset.approve).textContent;
+        $('#cstatus-' + el.dataset.approve).value = 'replied';
+        toast('খসড়া বসানো হয়েছে — “উত্তর পাঠান” চাপলেই যাবে');
+      });
+      body.querySelectorAll('[data-reject]').forEach(el => el.onclick = () => {
+        el.closest('.draft-box').style.display = 'none'; toast('খসড়া বাদ দেওয়া হয়েছে');
+      });
+      body.querySelectorAll('[data-csave]').forEach(el => el.onclick = async () => {
+        try {
+          await api(`/api/admin/complaints/${el.dataset.csave}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ reply: $('#creply-' + el.dataset.csave).value, status: $('#cstatus-' + el.dataset.csave).value }),
+          });
+          toast('✅ উত্তর সেভ হয়েছে');
+        } catch (e) { toast(e.message); }
+      });
+    } else if (tab === 'products') {
+      const r = await api('/api/admin/products');
+      body.innerHTML = r.items.map(p => `
+        <div class="admin-item">
+          <b>${esc(p.name)}</b> — বিক্রি ${tk(p.sale_price)}${p.offer_price ? ' / অফার ' + tk(p.offer_price) : ''} • স্টক ${bn(p.stock)} ${esc(p.unit || '')}${p.is_sample ? ' • <b>নমুনা দাম</b>' : ''}${p.active ? '' : ' • বন্ধ'}
+          <div><button class="small-btn amber" data-pedit="${p.id}">✏️ Edit</button></div>
+        </div>`).join('') || '<p>কোনো পণ্য নেই।</p>';
+      body.querySelectorAll('[data-pedit]').forEach(el => el.onclick = () =>
+        openProductEditor(r.items.find(p => p.id === +el.dataset.pedit)));
+    }
+  } catch (e) { body.innerHTML = `<div class="result err">${esc(e.message)}</div>`; }
+}
+function aiDraft(c) {
+  return `আসসালামু আলাইকুম ${c.name}, আপনার অভিযোগের জন্য দুঃখিত। বিষয়টা আমরা দেখছি (${c.type})। অনুগ্রহ করে একটু সময় দিন, আমরা যাচাই করে জানাচ্ছি। জরুরি প্রয়োজনে কল করুন 01641-161446। — মুদি বন্ধু ঘর`;
+}
+function openProductEditor(p) {
+  const isNew = !p;
+  p = p || { name: '', category_id: (shop.categories[0] || {}).id, description: '', sale_price: '', cost_price: '', offer_price: '', stock: '', unit: 'টি', image_url: '', active: 1, is_sample: 0 };
+  openModal(`
+    <h2>${isNew ? '➕ নতুন পণ্য যোগ করুন' : '✏️ পণ্য Edit করুন'} <small>(শুধু অ্যাডমিন)</small></h2>
+    <div class="form-grid">
+      <input id="peName" placeholder="পণ্যের নাম *" value="${esc(p.name)}">
+      <select id="peCat">${(shop.categories || []).map(c => `<option value="${c.id}"${p.category_id === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      <textarea id="peDesc" rows="2" placeholder="ছোট বিবরণ">${esc(p.description || '')}</textarea>
+      <input id="peSale" type="number" placeholder="বিক্রয়মূল্য (৳) *" value="${p.sale_price ?? ''}">
+      <input id="peOffer" type="number" placeholder="অফার দাম (ঐচ্ছিক)" value="${p.offer_price ?? ''}">
+      <input id="peCost" type="number" placeholder="ক্রয়মূল্য (কাস্টমার দেখবে না)" value="${p.cost_price ?? ''}">
+      <input id="peStock" type="number" placeholder="স্টক" value="${p.stock ?? ''}">
+      <input id="peUnit" placeholder="একক (কেজি/প্যাকেট/টি)" value="${esc(p.unit || 'টি')}">
+      <label class="fld-label">পণ্যের ছবি</label>
+      <input id="pePhoto" type="file" accept="image/*">
+      <div id="pePhotoPrev">${p.image_url ? `<img src="${esc(p.image_url)}" style="max-width:160px;border-radius:12px">` : ''}</div>
+      <label><input type="checkbox" id="peActive" ${p.active ? 'checked' : ''}> পণ্য চালু আছে</label>
+      <label><input type="checkbox" id="peSample" ${p.is_sample ? 'checked' : ''}> নমুনা দাম (আসল দাম বসালে টিক তুলে দিন)</label>
+    </div>
+    <div class="row-btns">
+      <button class="big-btn green" id="peSave">✅ সেভ করুন</button>
+      <button class="big-btn" id="peCancel" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
+    </div><div id="peMsg"></div>`);
+  let photoData = p.image_url || '';
+  $('#peCancel').onclick = closeModal;
+  $('#pePhoto').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      photoData = await compressImage(f, 800, 0.75);
+      $('#pePhotoPrev').innerHTML = `<img src="${photoData}" style="max-width:160px;border-radius:12px">`;
+    } catch (err) { toast('ছবি পড়া যায়নি'); }
+  };
+  $('#peSave').onclick = async () => {
+    const payload = {
+      name: $('#peName').value, category_id: +$('#peCat').value, description: $('#peDesc').value,
+      sale_price: +$('#peSale').value, offer_price: $('#peOffer').value === '' ? null : +$('#peOffer').value,
+      cost_price: +$('#peCost').value || 0, stock: +$('#peStock').value || 0, unit: $('#peUnit').value,
+      image_url: photoData, active: $('#peActive').checked ? 1 : 0, is_sample: $('#peSample').checked ? 1 : 0,
+    };
+    try {
+      if (isNew) await api('/api/admin/products', { method: 'POST', body: JSON.stringify(payload) });
+      else await api(`/api/admin/products/${p.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      closeModal(); toast('✅ পণ্য সেভ হয়েছে');
+      await loadProducts();
+      if (!$('#adminPanel').hidden) showAdminPanel();
+    } catch (e) { showResult($('#peMsg'), esc(e.message), true); }
+  };
+}
+
+/* ---------- শুরু ---------- */
+(async () => {
+  updateCartCount();
+  try {
+    await loadShop();
+    await refreshAdminStatus();
+    await loadProducts();
+    if (isAdmin) showAdminPanel();
+  } catch (e) {
+    $('#products').innerHTML = `<div class="result err">ওয়েবসাইট লোড হতে সমস্যা হচ্ছে। ইন্টারনেট দেখে আবার চেষ্টা করুন, অথবা কল করুন 01641-161446।</div>`;
+  }
+})();
