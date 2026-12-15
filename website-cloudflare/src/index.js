@@ -1,0 +1,485 @@
+// মুদি বন্ধু ঘর — Cloudflare Worker + D1 সংস্করণ
+// Node server.js-এর একই API; ডেটা Cloudflare D1-এ স্থায়ীভাবে থাকে।
+// অ্যাডমিন পাসওয়ার্ড: হয় প্রথমবার ওয়েবসাইট থেকে setup (D1-এ হ্যাশ থাকে),
+// নয়তো Cloudflare secret ADMIN_PASSWORD_HASH (PBKDF2 ফরম্যাট, README-BN.md দেখুন)।
+// কোডে কোনো পাসওয়ার্ড নেই।
+
+const SHOP = { name: 'মুদি বন্ধু ঘর', address: 'মাওনা, আনসার রোড, শ্রীপুর, গাজীপুর', phone: '01641161446', whatsapp: '8801641161446' };
+const ORDER_STATUSES = ['new', 'accepted', 'confirmed', 'packaging', 'out_for_delivery', 'delivered', 'cancelled'];
+const PAYMENT_STATUSES = ['Pending', 'Paid', 'Failed', 'Refunded'];
+const PAYMENT_METHODS = ['COD', 'bKash', 'Nagad', 'Rocket', 'DBBL'];
+
+// ---------- helpers ----------
+const int = (v, d = 0) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : d; };
+const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
+const cleanMobile = m => String(m || '').replace(/[\s-]/g, '');
+const validMobile = m => /^01[3-9]\d{8}$/.test(cleanMobile(m));
+function uid(prefix) {
+  const d = new Date();
+  const ymd = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
+  const rnd = [...crypto.getRandomValues(new Uint8Array(2))].map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  return `${prefix}-${ymd}-${rnd}`;
+}
+const json = (obj, status = 200, headers = {}) => {
+  if (typeof status === 'object') { headers = status; status = 200; }
+  return new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers } });
+};
+const err = (msg, status = 400) => json({ error: msg }, status);
+
+// D1 wrappers
+const all = async (db, sql, ...p) => (await db.prepare(sql).bind(...p).all()).results || [];
+const one = (db, sql, ...p) => db.prepare(sql).bind(...p).first();
+const run = (db, sql, ...p) => db.prepare(sql).bind(...p).run();
+async function audit(db, admin, action, detail = '') {
+  try { await run(db, 'INSERT INTO audit_log(admin,action,detail) VALUES(?,?,?)', admin || '', action, String(detail).slice(0, 500)); } catch (e) {}
+}
+
+// ---------- password (PBKDF2-SHA256 via WebCrypto) ----------
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function pbkdf2(pw, salt, iterations) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  return crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256);
+}
+async function hashPassword(pw) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iterations = 100000;
+  return `pbkdf2$${iterations}$${b64(salt)}$${b64(await pbkdf2(pw, salt, iterations))}`;
+}
+async function verifyPassword(pw, stored) {
+  try {
+    const [scheme, iter, saltB64, hashB64] = String(stored || '').split('$');
+    if (scheme !== 'pbkdf2') return false;
+    const calc = new Uint8Array(await pbkdf2(pw, unb64(saltB64), int(iter)));
+    const expected = unb64(hashB64);
+    if (calc.length !== expected.length) return false;
+    let diff = 0;
+    for (let i = 0; i < calc.length; i++) diff |= calc[i] ^ expected[i];
+    return diff === 0;
+  } catch (e) { return false; }
+}
+
+// ---------- auth ----------
+function cookies(req) {
+  const o = {};
+  (req.headers.get('cookie') || '').split(';').forEach(p => {
+    const i = p.indexOf('=');
+    if (i > 0) o[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim());
+  });
+  return o;
+}
+async function currentAdmin(env, req) {
+  const t = cookies(req).session;
+  if (!t) return null;
+  const s = await one(env.DB, 'SELECT * FROM sessions WHERE token=? AND expires>?', t, Date.now());
+  if (!s) return null;
+  if (s.admin_id === 0) return { id: 0, username: env.ADMIN_USERNAME || 'admin' }; // secret-hash admin
+  return (await one(env.DB, 'SELECT id,username FROM admin_users WHERE id=?', s.admin_id)) || null;
+}
+async function adminExists(env) {
+  if (env.ADMIN_PASSWORD_HASH) return true;
+  return !!(await one(env.DB, 'SELECT id FROM admin_users LIMIT 1'));
+}
+
+// ---------- cart quote (server-side, একমাত্র হিসাবের জায়গা) ----------
+async function quote(db, items, areaId) {
+  if (!Array.isArray(items) || !items.length) throw new Error('কার্ট খালি');
+  let subtotal = 0, discount = 0;
+  const lines = [];
+  for (const it of items) {
+    const qty = int(it.qty);
+    if (qty < 1 || qty > 999) throw new Error('পরিমাণ ঠিক নয়');
+    const p = await one(db, 'SELECT * FROM products WHERE id=? AND active=1', int(it.product_id));
+    if (!p) throw new Error('পণ্য পাওয়া যায়নি');
+    if (qty > p.stock) throw new Error(`“${p.name}” স্টকে আছে মাত্র ${p.stock} ${p.unit}`);
+    const price = (p.offer_price && p.offer_price > 0 && p.offer_price < p.sale_price) ? p.offer_price : p.sale_price;
+    subtotal += p.sale_price * qty;
+    discount += (p.sale_price - price) * qty;
+    lines.push({ product_id: p.id, product_name: p.name, unit: p.unit, qty, unit_price: price, cost_price: p.cost_price, line_total: price * qty });
+  }
+  const area = areaId
+    ? await one(db, 'SELECT * FROM delivery_areas WHERE id=? AND active=1', int(areaId))
+    : await one(db, 'SELECT * FROM delivery_areas WHERE active=1 ORDER BY id LIMIT 1');
+  const delivery = area ? area.charge : 0, minOrder = area ? area.min_order : 0;
+  const goods = subtotal - discount;
+  return {
+    lines, subtotal, discount, delivery_charge: delivery, total: goods + delivery,
+    area: area ? { id: area.id, name: area.name, charge: area.charge, min_order: area.min_order } : null,
+    min_order: minOrder, below_minimum: goods < minOrder,
+  };
+}
+const pubProduct = p => ({
+  id: p.id, name: p.name, category_id: p.category_id, category_name: p.category_name || '',
+  description: p.description, sale_price: p.sale_price, offer_price: p.offer_price,
+  stock: p.stock, unit: p.unit, image_url: p.image_url, is_sample: !!p.is_sample,
+}); // cost_price কখনো কাস্টমারকে যায় না
+async function pubOrder(db, o) {
+  const items = await all(db, 'SELECT product_name,unit,qty,unit_price,line_total FROM order_items WHERE order_id=?', o.id);
+  return {
+    order_no: o.order_no, customer_name: o.customer_name, mobile: o.mobile, address: o.address,
+    area_name: o.area_name, notes: o.notes, payment_method: o.payment_method, txn_id: o.txn_id,
+    subtotal: o.subtotal, discount: o.discount, delivery_charge: o.delivery_charge, total: o.total,
+    status: o.status, payment_status: o.payment_status, created_at: o.created_at, items,
+  };
+}
+
+// ---------- assistant (শুধু ডেটাবেস থেকে, বানানো তথ্য নয়) ----------
+async function assistant(db, message) {
+  const m = str(message, 500), low = m.toLowerCase();
+  const orderMatch = m.match(/MBG-\d{8}-[A-F0-9]{4}/i);
+  const mobileMatch = m.match(/01[3-9]\d{8}/);
+  if (orderMatch) {
+    if (!mobileMatch) return 'অর্ডারের অবস্থা জানতে অর্ডার নম্বরের সঙ্গে আপনার মোবাইল নম্বরটাও লিখুন। যেমন: ' + orderMatch[0].toUpperCase() + ' 01XXXXXXXXX';
+    const o = await one(db, 'SELECT * FROM orders WHERE order_no=? AND mobile=?', orderMatch[0].toUpperCase(), mobileMatch[0]);
+    if (!o) return 'দুঃখিত, এই অর্ডার নম্বর ও মোবাইল নম্বরে কোনো অর্ডার পাইনি। নম্বর দুটি আবার দেখে লিখুন, অথবা কল করুন ' + SHOP.phone;
+    const st = { new: 'নতুন অর্ডার পেয়েছি', accepted: 'অর্ডার গ্রহণ করা হয়েছে', confirmed: 'অর্ডার নিশ্চিত হয়েছে', packaging: 'প্যাকেজিং চলছে', out_for_delivery: 'ডেলিভারির জন্য পাঠানো হয়েছে', delivered: 'ডেলিভারি সম্পন্ন হয়েছে', cancelled: 'অর্ডার বাতিল হয়েছে' }[o.status];
+    return `আপনার অর্ডার ${o.order_no}: ${st}। মোট বিল ৳${o.total}, পেমেন্টের অবস্থা: ${o.payment_status === 'Paid' ? 'পরিশোধিত' : o.payment_status === 'Pending' ? 'বাকি/যাচাই বাকি' : o.payment_status}।`;
+  }
+  if (/অভিযোগ|সমস্যা|ভুল|নষ্ট|দেরি|complaint/.test(low))
+    return 'দুঃখিত, সমস্যার জন্য। নিচের “অভিযোগ” অংশ থেকে অভিযোগ জমা দিন — একটি অভিযোগ নম্বর পাবেন, মালিক নিজে দেখে উত্তর দেবেন। টাকা ফেরত বা অর্ডার বাতিলের সিদ্ধান্ত মালিকই নেবেন। জরুরি হলে কল করুন ' + SHOP.phone;
+  if (/ডেলিভারি|delivery|চার্জ/.test(low)) {
+    const areas = await all(db, 'SELECT * FROM delivery_areas WHERE active=1');
+    return 'ডেলিভারি এলাকা: ' + areas.map(a => `${a.name} (চার্জ ৳${a.charge}${a.min_order ? `, সর্বনিম্ন অর্ডার ৳${a.min_order}` : ''})`).join(', ') + '।';
+  }
+  if (/ফোন|কল|যোগাযোগ|ঠিকানা|কোথায়/.test(low))
+    return `${SHOP.name}, ${SHOP.address}। কল/WhatsApp: ${SHOP.phone}`;
+  if (/পেমেন্ট|বিকাশ|নগদ|রকেট|টাকা/.test(low))
+    return 'পেমেন্ট করা যায়: ক্যাশ অন ডেলিভারি, বিকাশ, নগদ, রকেট ও ডাচ্-বাংলা ব্যাংক। অনলাইনে পাঠালে অর্ডারের সময় ট্রানজ্যাকশন আইডি দিতে হবে, মালিক যাচাই করলে তবেই Paid দেখাবে। কখনো PIN/OTP দেবেন না — আমরা চাই না।';
+  const products = await all(db, 'SELECT * FROM products WHERE active=1');
+  const words = low.split(/[\s,।?]+/).filter(w => w.length > 1);
+  let best = null, bestScore = 0;
+  for (const p of products) {
+    const name = p.name.toLowerCase();
+    let score = 0;
+    for (const w of words) if (name.includes(w)) score += w.length;
+    if (score > bestScore) { bestScore = score; best = p; }
+  }
+  if (best && bestScore >= 2) {
+    const price = (best.offer_price && best.offer_price < best.sale_price) ? best.offer_price : best.sale_price;
+    return `“${best.name}” — দাম ৳${price} (${best.unit})${best.offer_price && best.offer_price < best.sale_price ? `, আগের দাম ৳${best.sale_price}` : ''}। স্টকে আছে ${best.stock} ${best.unit}।${best.is_sample ? ' (নমুনা দাম — আসল দাম শীঘ্রই বসানো হবে)' : ''} অর্ডার করতে পণ্যটি কার্টে যোগ করুন।`;
+  }
+  return 'দুঃখিত, এটা আমি নিশ্চিতভাবে জানি না — ভুল তথ্য দিতে চাই না। পণ্যের নাম লিখলে দাম ও স্টক জানাতে পারব, অর্ডার নম্বর + মোবাইল নম্বর লিখলে অর্ডারের অবস্থা জানাতে পারব। সরাসরি কথা বলতে কল করুন ' + SHOP.phone;
+}
+
+// ---------- routes ----------
+export default {
+  async fetch(req, env) {
+    const db = env.DB;
+    const url = new URL(req.url);
+    const p = url.pathname, method = req.method;
+    try {
+      if (!p.startsWith('/api/')) {
+        // static frontend (Workers Assets binding: env.ASSETS)
+        if (env.ASSETS) return env.ASSETS.fetch(req);
+        return new Response('Not found', { status: 404 });
+      }
+      let body = {};
+      if (['POST', 'PATCH', 'PUT'].includes(method)) {
+        const text = await req.text();
+        if (text.length > 5 * 1024 * 1024) return err('তথ্য অনেক বড়', 413);
+        if (text) { try { body = JSON.parse(text); } catch (e) { return err('ভুল তথ্য পাঠানো হয়েছে'); } }
+      }
+      const admin = await currentAdmin(env, req);
+
+      // ---- public API ----
+      if (p === '/api/shop' && method === 'GET') {
+        const ann = await one(db, "SELECT value FROM settings WHERE key='announcement'");
+        return json({
+          shop: SHOP, announcement: ann ? ann.value : '',
+          categories: await all(db, 'SELECT * FROM categories WHERE active=1 ORDER BY sort,id'),
+          banners: await all(db, 'SELECT * FROM banners WHERE active=1 ORDER BY sort,id'),
+          delivery_areas: await all(db, 'SELECT * FROM delivery_areas WHERE active=1 ORDER BY id'),
+        });
+      }
+      if (p === '/api/products' && method === 'GET') {
+        const search = str(url.searchParams.get('q') || '', 100), cat = int(url.searchParams.get('category'));
+        let sql = 'SELECT p.*,c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.active=1';
+        const args = [];
+        if (cat) { sql += ' AND p.category_id=?'; args.push(cat); }
+        if (search) { sql += ' AND (p.name LIKE ? OR p.description LIKE ?)'; args.push('%' + search + '%', '%' + search + '%'); }
+        sql += ' ORDER BY p.id';
+        return json({ products: (await all(db, sql, ...args)).map(pubProduct) });
+      }
+      let m = p.match(/^\/api\/products\/(\d+)$/);
+      if (m && method === 'GET') {
+        const prod = await one(db, 'SELECT p.*,c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=? AND p.active=1', int(m[1]));
+        if (!prod) return err('পণ্য পাওয়া যায়নি', 404);
+        return json({ product: pubProduct(prod) });
+      }
+      if (p === '/api/cart/quote' && method === 'POST') {
+        try {
+          const r = await quote(db, body.items, body.area_id);
+          const { lines, ...rest } = r;
+          return json({ ...rest, items: lines.map(({ cost_price, ...l }) => l) });
+        } catch (e) { return err(e.message); }
+      }
+      if (p === '/api/orders' && method === 'POST') {
+        const name = str(body.name, 100), mobile = cleanMobile(body.mobile), address = str(body.address, 300);
+        if (!name) return err('নাম লিখুন');
+        if (!validMobile(mobile)) return err('সঠিক ১১ সংখ্যার মোবাইল নম্বর লিখুন');
+        if (!address) return err('সম্পূর্ণ ঠিকানা লিখুন');
+        if (!PAYMENT_METHODS.includes(body.payment_method)) return err('পেমেন্ট পদ্ধতি বেছে নিন');
+        const txn = str(body.txn_id, 60);
+        if (body.payment_method !== 'COD' && !txn) return err('ট্রানজ্যাকশন আইডি লিখুন (PIN/OTP নয়)');
+        let r;
+        try { r = await quote(db, body.items, body.area_id); } catch (e) { return err(e.message); }
+        if (r.below_minimum) return err(`সর্বনিম্ন অর্ডার ৳${r.min_order}`);
+        const orderNo = uid('MBG');
+        // D1 batch = atomic transaction. order_items link by order_no subquery
+        // because last_insert_rowid is not available across batch statements.
+        const stmts = [
+          db.prepare(`INSERT INTO orders(order_no,customer_name,mobile,address,area_id,area_name,notes,payment_method,txn_id,subtotal,discount,delivery_charge,total)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+            .bind(orderNo, name, mobile, address, r.area ? r.area.id : null, r.area ? r.area.name : '',
+              str(body.notes, 300), body.payment_method, txn, r.subtotal, r.discount, r.delivery_charge, r.total),
+          ...r.lines.map(l => db.prepare(
+            `INSERT INTO order_items(order_id,product_id,product_name,unit,qty,unit_price,cost_price,line_total)
+             VALUES((SELECT id FROM orders WHERE order_no=?),?,?,?,?,?,?,?)`)
+            .bind(orderNo, l.product_id, l.product_name, l.unit, l.qty, l.unit_price, l.cost_price, l.line_total)),
+        ];
+        await db.batch(stmts);
+        const o = await one(db, 'SELECT * FROM orders WHERE order_no=?', orderNo);
+        return json({ order: await pubOrder(db, o) }, 201);
+      }
+      if (p === '/api/orders/track' && method === 'GET') {
+        const o = await one(db, 'SELECT * FROM orders WHERE order_no=? AND mobile=?',
+          str(url.searchParams.get('order_no'), 40).toUpperCase(), cleanMobile(url.searchParams.get('mobile')));
+        if (!o) return err('অর্ডার পাওয়া যায়নি — নম্বর দুটি মিলিয়ে দেখুন', 404);
+        return json({ order: await pubOrder(db, o) });
+      }
+      if (p === '/api/complaints' && method === 'POST') {
+        const name = str(body.name, 100), mobile = cleanMobile(body.mobile), msg = str(body.message, 1000);
+        if (!name || !validMobile(mobile) || !msg) return err('নাম, সঠিক মোবাইল নম্বর ও অভিযোগের বিবরণ লিখুন');
+        const no = uid('CMP');
+        await run(db, 'INSERT INTO complaints(complaint_no,name,mobile,order_no,type,message) VALUES(?,?,?,?,?,?)',
+          no, name, mobile, str(body.order_no, 40), str(body.type, 60) || 'অন্যান্য', msg);
+        return json({ complaint_no: no }, 201);
+      }
+      if (p === '/api/complaints/track' && method === 'GET') {
+        const c = await one(db, 'SELECT complaint_no,type,message,status,reply,created_at FROM complaints WHERE complaint_no=? AND mobile=?',
+          str(url.searchParams.get('complaint_no'), 40).toUpperCase(), cleanMobile(url.searchParams.get('mobile')));
+        if (!c) return err('অভিযোগ পাওয়া যায়নি', 404);
+        return json({ complaint: c });
+      }
+      if (p === '/api/assistant' && method === 'POST') {
+        if (!str(body.message)) return err('প্রশ্ন লিখুন');
+        return json({ reply: await assistant(db, body.message) });
+      }
+
+      // ---- admin auth ----
+      if (p === '/api/admin/status' && method === 'GET')
+        return json({ setup_needed: !(await adminExists(env)), logged_in: !!admin, username: admin ? admin.username : null });
+      if (p === '/api/admin/setup' && method === 'POST') {
+        if (await adminExists(env)) return err('অ্যাডমিন ইতিমধ্যে তৈরি — লগইন করুন');
+        if (String(body.password || '').length < 8) return err('পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের দিন');
+        const username = str(body.username, 50) || 'admin';
+        await run(db, 'INSERT INTO admin_users(username,password_hash) VALUES(?,?)', username, await hashPassword(String(body.password)));
+        await audit(db, username, 'admin_setup', 'first-run setup');
+        return json({ ok: true }, 201);
+      }
+      if (p === '/api/admin/login' && method === 'POST') {
+        const username = str(body.username, 50) || 'admin';
+        let adminId = null;
+        if (env.ADMIN_PASSWORD_HASH && username === (env.ADMIN_USERNAME || 'admin')
+            && await verifyPassword(String(body.password || ''), env.ADMIN_PASSWORD_HASH)) {
+          adminId = 0;
+        } else {
+          const u = await one(db, 'SELECT * FROM admin_users WHERE username=?', username);
+          if (u && await verifyPassword(String(body.password || ''), u.password_hash)) adminId = u.id;
+        }
+        if (adminId === null) return err('ভুল ইউজারনেম বা পাসওয়ার্ড', 401);
+        const token = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+        await run(db, 'INSERT INTO sessions(token,admin_id,expires) VALUES(?,?,?)', token, adminId, Date.now() + 7 * 24 * 3600 * 1000);
+        await audit(db, username, 'login', '');
+        return json({ ok: true, username },
+          { 'Set-Cookie': `session=${token}; HttpOnly; Path=/; SameSite=Lax; Secure; Max-Age=${7 * 24 * 3600}` });
+      }
+      if (p === '/api/admin/logout' && method === 'POST') {
+        const t = cookies(req).session;
+        if (t) await run(db, 'DELETE FROM sessions WHERE token=?', t);
+        return json({ ok: true }, { 'Set-Cookie': 'session=; HttpOnly; Path=/; Max-Age=0' });
+      }
+
+      // ---- admin API (login required) ----
+      if (p.startsWith('/api/admin/')) {
+        if (!admin) return err('লগইন প্রয়োজন', 401);
+        if (p === '/api/admin/dashboard' && method === 'GET') {
+          // Bangladesh time = UTC+6
+          const today = await one(db, `SELECT COUNT(*) orders,COALESCE(SUM(total),0) sales FROM orders
+            WHERE date(created_at,'+6 hours')=date('now','+6 hours') AND status!='cancelled'`);
+          return json({
+            today_orders: today.orders, today_sales: today.sales,
+            new_orders: (await one(db, "SELECT COUNT(*) c FROM orders WHERE status='new'")).c,
+            new_complaints: (await one(db, "SELECT COUNT(*) c FROM complaints WHERE status='new'")).c,
+            low_stock: await all(db, 'SELECT id,name,stock,unit FROM products WHERE active=1 AND stock<=5 ORDER BY stock'),
+            sample_products: (await one(db, 'SELECT COUNT(*) c FROM products WHERE is_sample=1 AND active=1')).c,
+            total_products: (await one(db, 'SELECT COUNT(*) c FROM products WHERE active=1')).c,
+            pending_payments: (await one(db, "SELECT COUNT(*) c FROM orders WHERE payment_status='Pending' AND payment_method!='COD' AND status!='cancelled'")).c,
+          });
+        }
+        const TABLES = {
+          products: { cols: ['name', 'category_id', 'description', 'sale_price', 'cost_price', 'offer_price', 'stock', 'unit', 'image_url', 'active', 'is_sample'],
+            num: ['category_id', 'sale_price', 'cost_price', 'offer_price', 'stock', 'active', 'is_sample'] },
+          categories: { cols: ['name', 'sort', 'active'], num: ['sort', 'active'] },
+          suppliers: { cols: ['name', 'mobile', 'address', 'note', 'due'], num: ['due'] },
+          banners: { cols: ['title', 'subtitle', 'image_url', 'link', 'sort', 'active'], num: ['sort', 'active'] },
+          'delivery-areas': { table: 'delivery_areas', cols: ['name', 'charge', 'min_order', 'active'], num: ['charge', 'min_order', 'active'] },
+        };
+        m = p.match(/^\/api\/admin\/(products|categories|suppliers|banners|delivery-areas)(?:\/(\d+))?$/);
+        if (m) {
+          const cfg = TABLES[m[1]], table = cfg.table || m[1], id = m[2] ? int(m[2]) : null;
+          if (method === 'GET' && !id) return json({ items: await all(db, `SELECT * FROM ${table} ORDER BY id`) });
+          if (method === 'GET' && id) {
+            const r = await one(db, `SELECT * FROM ${table} WHERE id=?`, id);
+            return r ? json({ item: r }) : err('পাওয়া যায়নি', 404);
+          }
+          if (method === 'POST' || method === 'PATCH') {
+            const vals = {};
+            for (const c of cfg.cols) {
+              if (body[c] !== undefined)
+                vals[c] = cfg.num.includes(c)
+                  ? (body[c] === '' || body[c] === null ? null : int(body[c]))
+                  : str(body[c], c === 'image_url' ? 2000000 : 1000);
+            }
+            if (m[1] === 'products') {
+              if (!id && (!vals.name || !(vals.sale_price > 0))) return err('পণ্যের নাম ও বিক্রয়মূল্য আবশ্যক');
+              if (vals.offer_price !== undefined && vals.offer_price !== null && vals.offer_price <= 0) vals.offer_price = null;
+            }
+            const keys = Object.keys(vals);
+            if (id) {
+              if (!keys.length) return err('কিছু বদলানো হয়নি');
+              await run(db, `UPDATE ${table} SET ${keys.map(k => k + '=?').join(',')} WHERE id=?`, ...keys.map(k => vals[k]), id);
+              await audit(db, admin.username, 'update_' + table, `id=${id} ${keys.join(',')}`);
+              return json({ item: await one(db, `SELECT * FROM ${table} WHERE id=?`, id) });
+            }
+            const info = await run(db, `INSERT INTO ${table}(${keys.join(',')}) VALUES(${keys.map(() => '?').join(',')})`, ...keys.map(k => vals[k]));
+            const newId = info.meta.last_row_id;
+            await audit(db, admin.username, 'create_' + table, `id=${newId} ${vals.name || vals.title || ''}`);
+            return json({ item: await one(db, `SELECT * FROM ${table} WHERE id=?`, newId) }, 201);
+          }
+          if (method === 'DELETE' && id) {
+            if (['products', 'categories', 'banners', 'delivery-areas'].includes(m[1]))
+              await run(db, `UPDATE ${table} SET active=0 WHERE id=?`, id); // soft delete
+            else await run(db, `DELETE FROM ${table} WHERE id=?`, id);
+            await audit(db, admin.username, 'delete_' + table, 'id=' + id);
+            return json({ ok: true });
+          }
+        }
+        if (p === '/api/admin/orders' && method === 'GET') {
+          const st = str(url.searchParams.get('status'), 30);
+          const rows = st
+            ? await all(db, 'SELECT * FROM orders WHERE status=? ORDER BY id DESC', st)
+            : await all(db, 'SELECT * FROM orders ORDER BY id DESC');
+          const orders = [];
+          for (const o of rows) orders.push({ ...(await pubOrder(db, o)), id: o.id, stock_deducted: !!o.stock_deducted });
+          return json({ orders });
+        }
+        m = p.match(/^\/api\/admin\/orders\/(\d+)$/);
+        if (m && method === 'PATCH') {
+          const o = await one(db, 'SELECT * FROM orders WHERE id=?', int(m[1]));
+          if (!o) return err('অর্ডার পাওয়া যায়নি', 404);
+          const newStatus = body.status !== undefined ? str(body.status, 30) : o.status;
+          const newPay = body.payment_status !== undefined ? str(body.payment_status, 20) : o.payment_status;
+          if (!ORDER_STATUSES.includes(newStatus)) return err('ভুল অর্ডার অবস্থা');
+          if (!PAYMENT_STATUSES.includes(newPay)) return err('ভুল পেমেন্ট অবস্থা');
+          const items = await all(db, 'SELECT * FROM order_items WHERE order_id=?', o.id);
+          const stmts = [];
+          const shouldDeduct = ['confirmed', 'packaging', 'out_for_delivery', 'delivered'].includes(newStatus);
+          if (shouldDeduct && !o.stock_deducted) {
+            for (const it of items) if (it.product_id)
+              stmts.push(db.prepare('UPDATE products SET stock=stock-? WHERE id=?').bind(it.qty, it.product_id));
+            stmts.push(db.prepare('UPDATE orders SET stock_deducted=1 WHERE id=?').bind(o.id));
+          }
+          if (newStatus === 'cancelled' && o.stock_deducted) {
+            for (const it of items) if (it.product_id)
+              stmts.push(db.prepare('UPDATE products SET stock=stock+? WHERE id=?').bind(it.qty, it.product_id));
+            stmts.push(db.prepare('UPDATE orders SET stock_deducted=0 WHERE id=?').bind(o.id));
+          }
+          stmts.push(db.prepare('UPDATE orders SET status=?,payment_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?')
+            .bind(newStatus, newPay, o.id));
+          await db.batch(stmts); // atomic
+          await audit(db, admin.username, 'order_update', `${o.order_no} status=${newStatus} payment=${newPay}`);
+          const up = await one(db, 'SELECT * FROM orders WHERE id=?', o.id);
+          return json({ order: { ...(await pubOrder(db, up)), id: up.id, stock_deducted: !!up.stock_deducted } });
+        }
+        if (p === '/api/admin/customers' && method === 'GET')
+          return json({ customers: await all(db, `SELECT customer_name name,mobile,COUNT(*) orders,SUM(total) total_spent,MAX(created_at) last_order
+            FROM orders WHERE status!='cancelled' GROUP BY mobile ORDER BY total_spent DESC`) });
+        if (p === '/api/admin/complaints' && method === 'GET')
+          return json({ complaints: await all(db, 'SELECT * FROM complaints ORDER BY id DESC') });
+        m = p.match(/^\/api\/admin\/complaints\/(\d+)$/);
+        if (m && method === 'PATCH') {
+          const c = await one(db, 'SELECT * FROM complaints WHERE id=?', int(m[1]));
+          if (!c) return err('পাওয়া যায়নি', 404);
+          const st = ['new', 'in_progress', 'replied', 'resolved', 'closed'].includes(body.status) ? body.status : c.status;
+          await run(db, 'UPDATE complaints SET status=?,reply=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',
+            st, body.reply !== undefined ? str(body.reply, 1000) : c.reply, c.id);
+          await audit(db, admin.username, 'complaint_update', `${c.complaint_no} status=${st}`);
+          return json({ complaint: await one(db, 'SELECT * FROM complaints WHERE id=?', c.id) });
+        }
+        if (p === '/api/admin/reports' && method === 'GET') {
+          const daily = await all(db, `SELECT date(created_at,'+6 hours') day,COUNT(*) orders,SUM(total) sales FROM orders
+            WHERE status!='cancelled' AND created_at>=date('now','-13 days') GROUP BY day ORDER BY day`);
+          const profit = await one(db, `SELECT COALESCE(SUM((oi.unit_price-oi.cost_price)*oi.qty),0) profit,COALESCE(SUM(oi.line_total),0) sales
+            FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.status IN ('confirmed','packaging','out_for_delivery','delivered')`);
+          const top = await all(db, `SELECT oi.product_name,SUM(oi.qty) qty,SUM(oi.line_total) sales FROM order_items oi JOIN orders o ON o.id=oi.order_id
+            WHERE o.status!='cancelled' GROUP BY oi.product_name ORDER BY qty DESC LIMIT 10`);
+          return json({
+            daily, profit: profit.profit, confirmed_sales: profit.sales, top_products: top,
+            stock: await all(db, 'SELECT name,stock,unit,sale_price,cost_price FROM products WHERE active=1 ORDER BY stock'),
+          });
+        }
+        if (p === '/api/admin/audit' && method === 'GET')
+          return json({ log: await all(db, 'SELECT * FROM audit_log ORDER BY id DESC LIMIT 200') });
+        if (p === '/api/admin/settings' && method === 'PATCH') {
+          if (body.announcement !== undefined)
+            await run(db, "INSERT INTO settings(key,value) VALUES('announcement',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+              str(body.announcement, 300));
+          await audit(db, admin.username, 'settings_update', 'announcement');
+          return json({ ok: true });
+        }
+        if (p === '/api/admin/backup' && method === 'GET') {
+          const tables = ['categories', 'products', 'delivery_areas', 'banners', 'suppliers', 'orders', 'order_items', 'complaints', 'settings', 'audit_log'];
+          const data = { app: 'mudi-bondhu-ghar-website', version: 1, exported_at: new Date().toISOString(), tables: {} };
+          for (const t of tables) data.tables[t] = await all(db, `SELECT * FROM ${t}`);
+          await audit(db, admin.username, 'backup_export', '');
+          return json(data, 200, { 'Content-Disposition': 'attachment; filename="mudi-bondhu-ghar-backup.json"' });
+        }
+        if (p === '/api/admin/backup' && method === 'POST') {
+          const tables = ['categories', 'products', 'delivery_areas', 'banners', 'suppliers', 'orders', 'order_items', 'complaints', 'settings'];
+          if (!body.tables) return err('সঠিক ব্যাকআপ ফাইল নয়');
+          const allowed = {
+            categories: ['id', 'name', 'sort', 'active'],
+            products: ['id', 'name', 'category_id', 'description', 'sale_price', 'cost_price', 'offer_price', 'stock', 'unit', 'image_url', 'active', 'is_sample', 'created_at'],
+            delivery_areas: ['id', 'name', 'charge', 'min_order', 'active'],
+            banners: ['id', 'title', 'subtitle', 'image_url', 'link', 'sort', 'active'],
+            suppliers: ['id', 'name', 'mobile', 'address', 'note', 'due'],
+            orders: ['id', 'order_no', 'customer_name', 'mobile', 'address', 'area_id', 'area_name', 'notes', 'payment_method', 'txn_id', 'subtotal', 'discount', 'delivery_charge', 'total', 'status', 'payment_status', 'stock_deducted', 'created_at', 'updated_at'],
+            order_items: ['id', 'order_id', 'product_id', 'product_name', 'unit', 'qty', 'unit_price', 'cost_price', 'line_total'],
+            complaints: ['id', 'complaint_no', 'name', 'mobile', 'order_no', 'type', 'message', 'status', 'reply', 'created_at', 'updated_at'],
+            settings: ['key', 'value'],
+          };
+          const stmts = [];
+          for (const t of [...tables].reverse()) stmts.push(db.prepare(`DELETE FROM ${t}`));
+          for (const t of tables) {
+            for (const row of (body.tables[t] || [])) {
+              const cols = Object.keys(row).filter(c => allowed[t].includes(c));
+              if (!cols.length) continue;
+              stmts.push(db.prepare(`INSERT INTO ${t}(${cols.join(',')}) VALUES(${cols.map(() => '?').join(',')})`)
+                .bind(...cols.map(c => row[c] ?? null)));
+            }
+          }
+          try { await db.batch(stmts); }
+          catch (e) { return err('ব্যাকআপ ফেরত আনা যায়নি: ' + e.message); }
+          await audit(db, admin.username, 'backup_import', '');
+          return json({ ok: true });
+        }
+        return err('পাওয়া যায়নি', 404);
+      }
+      return err('পাওয়া যায়নি', 404);
+    } catch (e) {
+      console.error(e);
+      return err('সার্ভারে সমস্যা হয়েছে', 500);
+    }
+  },
+};

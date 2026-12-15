@@ -1,0 +1,176 @@
+// Mock-D1 smoke test: node:sqlite দিয়ে D1-এর মতো prepare/bind/all/first/run/batch বানিয়ে
+// Worker-এর আসল handler চালানো হয়। চালান: node test/smoke.mjs
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import worker from '../src/index.js';
+
+const sqlite = new DatabaseSync(':memory:');
+sqlite.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+// schema আবার চালালে দ্বিগুণ হয় কিনা
+sqlite.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+
+class Stmt {
+  constructor(sql) { this.sql = sql; this.params = []; }
+  bind(...p) { const s = new Stmt(this.sql); s.params = p; return s; }
+  async all() { return { results: sqlite.prepare(this.sql).all(...this.params) }; }
+  async first() { return sqlite.prepare(this.sql).get(...this.params) ?? null; }
+  async run() {
+    const info = sqlite.prepare(this.sql).run(...this.params);
+    return { meta: { last_row_id: Number(info.lastInsertRowid), changes: info.changes } };
+  }
+}
+const DB = {
+  prepare: sql => new Stmt(sql),
+  async batch(stmts) {
+    sqlite.exec('BEGIN');
+    try {
+      const out = [];
+      for (const s of stmts) out.push(await s.run());
+      sqlite.exec('COMMIT');
+      return out;
+    } catch (e) { sqlite.exec('ROLLBACK'); throw e; }
+  },
+};
+const env = { DB, ASSETS: { fetch: async () => new Response('<html>front</html>') } };
+
+let passed = 0, failed = 0;
+const check = (name, cond, extra = '') => {
+  if (cond) { passed++; console.log('  ✓', name); }
+  else { failed++; console.log('  ✗', name, extra); }
+};
+async function call(method, path, body, cookie) {
+  const req = new Request('http://test' + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const res = await worker.fetch(req, env);
+  const text = await res.text();
+  let data; try { data = JSON.parse(text); } catch { data = text; }
+  return { status: res.status, data, setCookie: res.headers.get('set-cookie') || '' };
+}
+
+console.log('— public —');
+let r = await call('GET', '/api/shop');
+check('shop info', r.data.shop.name === 'মুদি বন্ধু ঘর' && r.data.shop.phone === '01641161446');
+check('6 categories (schema twice, no dup)', r.data.categories.length === 6, JSON.stringify(r.data.categories.length));
+check('free delivery area', r.data.delivery_areas[0].name === 'আনসার রোড' && r.data.delivery_areas[0].charge === 0);
+r = await call('GET', '/api/products');
+check('12 sample products', r.data.products.length === 12 && r.data.products.every(p => p.is_sample));
+check('no cost_price leak', !JSON.stringify(r.data).includes('cost_price'));
+r = await call('GET', '/api/products?q=' + encodeURIComponent('তেল'));
+check('search তেল = 2', r.data.products.length === 2);
+r = await call('POST', '/api/cart/quote', { items: [{ product_id: 1, qty: 2 }, { product_id: 5, qty: 1 }] });
+check('quote totals 955/10/0/945', r.data.subtotal === 955 && r.data.discount === 10 && r.data.delivery_charge === 0 && r.data.total === 945, JSON.stringify(r.data));
+check('quote no cost_price', !JSON.stringify(r.data).includes('cost_price'));
+
+console.log('— order —');
+r = await call('POST', '/api/orders', { name: 'পরীক্ষা', mobile: '01712345678', address: 'আনসার রোড', payment_method: 'bKash', txn_id: 'TXN123', items: [{ product_id: 1, qty: 2 }] });
+check('order created Pending', r.status === 201 && r.data.order.payment_status === 'Pending' && r.data.order.total === 760, JSON.stringify(r.data));
+const orderNo = r.data.order.order_no;
+r = await call('GET', `/api/orders/track?order_no=${orderNo}&mobile=01712345678`);
+check('track ok', r.status === 200 && r.data.order.items.length === 1);
+r = await call('GET', `/api/orders/track?order_no=${orderNo}&mobile=01812345678`);
+check('track wrong mobile blocked', r.status === 404);
+r = await call('POST', '/api/orders', { name: 'x', mobile: '123', address: 'y', payment_method: 'COD', items: [{ product_id: 1, qty: 1 }] });
+check('invalid mobile rejected', r.status === 400);
+r = await call('POST', '/api/orders', { name: 'x', mobile: '01712345678', address: 'y', payment_method: 'bKash', items: [{ product_id: 1, qty: 1 }] });
+check('bKash without txn rejected', r.status === 400);
+
+console.log('— complaint + assistant —');
+r = await call('POST', '/api/complaints', { name: 'পরীক্ষা', mobile: '01712345678', message: 'ডেলিভারি দেরি', type: 'ডেলিভারি দেরি' });
+check('complaint no', r.status === 201 && /^CMP-/.test(r.data.complaint_no));
+const cmpNo = r.data.complaint_no;
+r = await call('GET', `/api/complaints/track?complaint_no=${cmpNo}&mobile=01712345678`);
+check('complaint track', r.status === 200);
+r = await call('POST', '/api/assistant', { message: 'সয়াবিন তেলের দাম কত?' });
+check('assistant price+sample', r.data.reply.includes('185') && r.data.reply.includes('নমুনা'), r.data.reply);
+r = await call('POST', '/api/assistant', { message: `${orderNo} 01712345678` });
+check('assistant order status', r.data.reply.includes(orderNo), r.data.reply);
+r = await call('POST', '/api/assistant', { message: 'আবহাওয়া কেমন?' });
+check('assistant honest dont-know', r.data.reply.includes('জানি না'), r.data.reply);
+
+console.log('— admin auth —');
+r = await call('GET', '/api/admin/status');
+check('setup needed', r.data.setup_needed === true && r.data.logged_in === false);
+r = await call('GET', '/api/admin/dashboard');
+check('admin blocked without login', r.status === 401);
+r = await call('POST', '/api/admin/setup', { username: 'admin', password: 'short' });
+check('short password rejected', r.status === 400);
+r = await call('POST', '/api/admin/setup', { username: 'admin', password: 'test-password-123' });
+check('setup ok', r.status === 201);
+r = await call('POST', '/api/admin/setup', { username: 'admin', password: 'test-password-123' });
+check('second setup blocked', r.status === 400);
+r = await call('POST', '/api/admin/login', { username: 'admin', password: 'wrong-password' });
+check('wrong password rejected', r.status === 401);
+r = await call('POST', '/api/admin/login', { username: 'admin', password: 'test-password-123' });
+check('login ok + cookie', r.status === 200 && r.setCookie.includes('session=') && r.setCookie.includes('HttpOnly'));
+const cookie = r.setCookie.split(';')[0];
+
+console.log('— admin work —');
+r = await call('GET', '/api/admin/dashboard', undefined, cookie);
+check('dashboard counts', r.data.sample_products === 12 && r.data.new_orders === 1 && r.data.pending_payments === 1, JSON.stringify(r.data));
+r = await call('GET', '/api/admin/orders', undefined, cookie);
+const oid = r.data.orders[0].id;
+check('admin orders list', r.data.orders.length === 1);
+r = await call('PATCH', `/api/admin/orders/${oid}`, { status: 'confirmed', payment_status: 'Paid' }, cookie);
+check('confirm + Paid', r.data.order.status === 'confirmed' && r.data.order.payment_status === 'Paid' && r.data.order.stock_deducted === true);
+r = await call('GET', '/api/products/1');
+check('stock 50→48', r.data.product.stock === 48, String(r.data.product.stock));
+r = await call('PATCH', `/api/admin/orders/${oid}`, { status: 'cancelled' }, cookie);
+r = await call('GET', '/api/products/1');
+check('stock restored 48→50', r.data.product.stock === 50);
+r = await call('PATCH', '/api/admin/products/1', { sale_price: 400, is_sample: 0 }, cookie);
+check('product edit clears sample', r.data.item.sale_price === 400 && r.data.item.is_sample === 0);
+r = await call('POST', '/api/admin/suppliers', { name: 'সাপ্লায়ার', mobile: '01712345678', due: 500 }, cookie);
+check('supplier create', r.status === 201 && r.data.item.id > 0);
+r = await call('POST', '/api/admin/banners', { title: 'নতুন অফার' }, cookie);
+check('banner create', r.status === 201);
+r = await call('POST', '/api/admin/delivery-areas', { name: 'মাওনা বাজার', charge: 30, min_order: 200 }, cookie);
+check('delivery area create', r.status === 201);
+r = await call('POST', '/api/admin/categories', { name: 'নতুন ক্যাটাগরি' }, cookie);
+check('category create', r.status === 201);
+r = await call('GET', '/api/admin/complaints', undefined, cookie);
+const cid = r.data.complaints[0].id;
+r = await call('PATCH', `/api/admin/complaints/${cid}`, { status: 'replied', reply: 'দুঃখিত, দেখছি।' }, cookie);
+check('complaint reply', r.data.complaint.reply.includes('দুঃখিত'));
+r = await call('GET', `/api/complaints/track?complaint_no=${cmpNo}&mobile=01712345678`);
+check('customer sees reply', r.data.complaint.reply.includes('দুঃখিত'));
+r = await call('GET', '/api/admin/reports', undefined, cookie);
+check('reports shape', Array.isArray(r.data.daily) && Array.isArray(r.data.top_products) && Array.isArray(r.data.stock));
+r = await call('GET', '/api/admin/customers', undefined, cookie);
+check('customers derived', Array.isArray(r.data.customers));
+r = await call('GET', '/api/admin/audit', undefined, cookie);
+check('audit log entries', r.data.log.length >= 5, String(r.data.log.length));
+r = await call('GET', '/api/admin/backup', undefined, cookie);
+check('backup export', r.data.app === 'mudi-bondhu-ghar-website' && r.data.tables.products.length === 12);
+const backup = r.data;
+r = await call('POST', '/api/admin/backup', backup, cookie);
+check('backup import round-trip', r.status === 200);
+r = await call('GET', '/api/products');
+check('products survive import', r.data.products.length === 12);
+r = await call('POST', '/api/admin/logout', {}, cookie);
+check('logout ok', r.status === 200);
+r = await call('GET', '/api/admin/dashboard', undefined, cookie);
+check('session dead after logout', r.status === 401);
+
+console.log('— ADMIN_PASSWORD_HASH secret login —');
+{
+  // test-only hash of a throwaway password, generated here — not a real credential
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode('throwaway-test-pw'), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 100000 }, key, 256);
+  const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b)));
+  env.ADMIN_PASSWORD_HASH = `pbkdf2$100000$${b64(salt)}$${b64(bits)}`;
+  r = await call('GET', '/api/admin/status');
+  check('hash set → no setup needed', r.data.setup_needed === false);
+  r = await call('POST', '/api/admin/login', { username: 'admin', password: 'throwaway-test-pw' });
+  check('secret-hash login ok', r.status === 200);
+  const c2 = r.setCookie.split(';')[0];
+  r = await call('GET', '/api/admin/dashboard', undefined, c2);
+  check('secret-hash session works', r.status === 200);
+  delete env.ADMIN_PASSWORD_HASH;
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

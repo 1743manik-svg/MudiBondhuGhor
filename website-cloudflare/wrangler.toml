@@ -1,0 +1,24 @@
+# মুদি বন্ধু ঘর — Cloudflare Worker (ফ্রী প্ল্যান)
+name = "mudi-bondhu-ghar"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+# Frontend (public/) static assets হিসেবে যাবে; /api/* Worker সামলাবে।
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# D1 ডেটাবেস (ফ্রী)। নিচের database_id বদলে নিজের D1-এর আসল ID বসাতে হবে:
+#   wrangler d1 create mudi-bondhu-ghar
+# এই কমান্ড যে database_id দেবে, সেটাই এখানে বসান।
+[[d1_databases]]
+binding = "DB"
+database_name = "mudi-bondhu-ghar"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# অ্যাডমিন পাসওয়ার্ড এখানে লিখবেন না।
+# হয় প্রথমবার ওয়েবসাইট খুলে নিজে পাসওয়ার্ড বানান (সহজ),
+# নয়তো secret হিসেবে দিন:  wrangler secret put ADMIN_PASSWORD_HASH
+# (হ্যাশ বানানোর নিয়ম README-BN.md-তে আছে।)

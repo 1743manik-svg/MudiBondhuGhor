@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>মুদি বন্ধু ঘর — ঘরে বসেই বাজার করুন</title>
+<meta name="description" content="মুদি বন্ধু ঘর, মাওনা, আনসার রোড, শ্রীপুর, গাজীপুর। মুদি জিনিস ও গ্যাস সিলিন্ডার, ফ্রী হোম ডেলিভারি। কল: 01641161446">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand" onclick="show('home')">
+    <div class="logo">🛒</div>
+    <div><h1>মুদি বন্ধু ঘর</h1><p>মাওনা, আনসার রোড, শ্রীপুর, গাজীপুর</p></div>
+  </div>
+  <button class="cartbtn" onclick="show('cart')">🧺 কার্ট <span id="cartCount">0</span></button>
+</header>
+<div id="announce" class="announce"></div>
+<nav class="tabs">
+  <button onclick="show('home')">🏠 হোম</button>
+  <button onclick="show('track')">📦 অর্ডার দেখুন</button>
+  <button onclick="show('complaint')">📝 অভিযোগ</button>
+  <a class="tablink" href="tel:01641161446">📞 কল করুন</a>
+  <a class="tablink wa" target="_blank" rel="noopener" href="https://wa.me/8801641161446?text=%E0%A6%86%E0%A6%B8%E0%A6%B8%E0%A6%BE%E0%A6%B2%E0%A6%BE%E0%A6%AE%E0%A7%81%20%E0%A6%86%E0%A6%B2%E0%A6%BE%E0%A6%87%E0%A6%95%E0%A7%81%E0%A6%AE%2C%20%E0%A6%86%E0%A6%AE%E0%A6%BF%20%E0%A6%85%E0%A6%B0%E0%A7%8D%E0%A6%A1%E0%A6%BE%E0%A6%B0%20%E0%A6%95%E0%A6%B0%E0%A6%A4%E0%A7%87%20%E0%A6%9A%E0%A6%BE%E0%A6%87"><svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.2 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.3 1.5 2.6 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.2z"/></svg> WhatsApp অর্ডার</a>
+</nav>
+
+<main>
+  <!-- HOME -->
+  <section id="view-home" class="view">
+    <div id="banners"></div>
+    <div class="searchrow">
+      <input id="search" type="search" placeholder="🔍 পণ্য খুঁজুন… যেমন: চাল, তেল, গ্যাস" oninput="loadProducts()">
+    </div>
+    <div id="cats" class="cats"></div>
+    <h2 class="secttl">পণ্যের তালিকা</h2>
+    <div id="products" class="grid"></div>
+    <div class="shopinfo card">
+      <h3>🏪 দোকানের তথ্য</h3>
+      <p><b>মুদি বন্ধু ঘর</b><br>মাওনা, আনসার রোড, শ্রীপুর, গাজীপুর<br>
+      মুদি ও নিত্যপ্রয়োজনীয় জিনিস, গ্যাস সিলিন্ডারসহ পাওয়া যায়।<br>
+      🚚 আনসার রোডে <b>ফ্রী হোম ডেলিভারি</b></p>
+      <div class="btnrow">
+        <a class="bigbtn" href="tel:01641161446">📞 01641-161446</a>
+        <a class="bigbtn wa" target="_blank" rel="noopener" href="https://wa.me/8801641161446"><svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.2 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.3 1.5 2.6 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.2z"/></svg> WhatsApp-এ অর্ডার করুন</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- PRODUCT DETAIL -->
+  <section id="view-product" class="view hidden"></section>
+
+  <!-- CART + CHECKOUT -->
+  <section id="view-cart" class="view hidden">
+    <h2 class="secttl">🧺 আপনার কার্ট</h2>
+    <div id="cartItems"></div>
+    <div id="cartTotals" class="card"></div>
+    <form id="checkoutForm" class="card">
+      <h3>অর্ডারের তথ্য</h3>
+      <label>আপনার নাম *<input name="name" required autocomplete="name"></label>
+      <label>মোবাইল নম্বর *<input name="mobile" required inputmode="tel" placeholder="01XXXXXXXXX" autocomplete="tel"></label>
+      <label>সম্পূর্ণ ঠিকানা *<textarea name="address" required rows="2"></textarea></label>
+      <label>ডেলিভারি এলাকা<select name="area_id" id="areaSelect" onchange="renderCart()"></select></label>
+      <label>অতিরিক্ত নির্দেশনা (ঐচ্ছিক)<input name="notes"></label>
+      <label>পেমেন্ট পদ্ধতি *
+        <select name="payment_method" id="payMethod" onchange="document.getElementById('txnRow').style.display=this.value==='COD'?'none':'block'">
+          <option value="COD">ক্যাশ অন ডেলিভারি (পণ্য পেয়ে টাকা)</option>
+          <option value="bKash">বিকাশ (bKash)</option>
+          <option value="Nagad">নগদ (Nagad)</option>
+          <option value="Rocket">রকেট (Rocket)</option>
+          <option value="DBBL">ডাচ্-বাংলা ব্যাংক (DBBL)</option>
+        </select></label>
+      <div id="txnRow" style="display:none">
+        <label>ট্রানজ্যাকশন আইডি *<input name="txn_id" placeholder="টাকা পাঠানোর পরের আইডি">
+        <small class="warn">⚠️ কখনো PIN বা OTP দেবেন না। আমরা কখনো চাই না। মালিক যাচাই করলে তবেই পেমেন্ট Paid দেখাবে।</small></label>
+      </div>
+      <button class="bigbtn primary" type="submit">✅ অর্ডার নিশ্চিত করুন</button>
+      <p id="checkoutMsg" class="msg"></p>
+    </form>
+  </section>
+
+  <!-- ORDER DONE / INVOICE -->
+  <section id="view-invoice" class="view hidden"></section>
+
+  <!-- TRACK -->
+  <section id="view-track" class="view hidden">
+    <h2 class="secttl">📦 অর্ডারের অবস্থা দেখুন</h2>
+    <form id="trackForm" class="card">
+      <label>অর্ডার নম্বর<input name="order_no" required placeholder="MBG-..."></label>
+      <label>মোবাইল নম্বর<input name="mobile" required inputmode="tel" placeholder="01XXXXXXXXX"></label>
+      <button class="bigbtn primary" type="submit">খুঁজুন</button>
+      <p id="trackMsg" class="msg"></p>
+    </form>
+    <div id="trackResult"></div>
+  </section>
+
+  <!-- COMPLAINT -->
+  <section id="view-complaint" class="view hidden">
+    <h2 class="secttl">📝 অভিযোগ ও যোগাযোগ</h2>
+    <form id="complaintForm" class="card">
+      <label>আপনার নাম *<input name="name" required></label>
+      <label>মোবাইল নম্বর *<input name="mobile" required inputmode="tel" placeholder="01XXXXXXXXX"></label>
+      <label>অর্ডার নম্বর (যদি থাকে)<input name="order_no" placeholder="MBG-..."></label>
+      <label>অভিযোগের ধরন
+        <select name="type">
+          <option>পণ্য নিয়ে অভিযোগ</option><option>পণ্যের দাম নিয়ে অভিযোগ</option>
+          <option>ভুল পণ্য পেয়েছি</option><option>নষ্ট পণ্য পেয়েছি</option>
+          <option>ডেলিভারি দেরি</option><option>অর্ডার সমস্যা</option>
+          <option>পেমেন্ট সমস্যা</option><option>অন্যান্য পরামর্শ</option>
+        </select></label>
+      <label>বিস্তারিত লিখুন *<textarea name="message" required rows="4"></textarea></label>
+      <button class="bigbtn primary" type="submit">অভিযোগ জমা দিন</button>
+      <p id="complaintMsg" class="msg"></p>
+    </form>
+    <form id="complaintTrackForm" class="card">
+      <h3>অভিযোগের উত্তর দেখুন</h3>
+      <label>অভিযোগ নম্বর<input name="complaint_no" required placeholder="CMP-..."></label>
+      <label>মোবাইল নম্বর<input name="mobile" required inputmode="tel"></label>
+      <button class="bigbtn" type="submit">দেখুন</button>
+      <div id="complaintResult"></div>
+    </form>
+  </section>
+
+  <!-- ADMIN -->
+  <section id="view-admin" class="view hidden"></section>
+</main>
+
+<footer>
+  <p><b>মুদি বন্ধু ঘর</b> · মাওনা, আনসার রোড, শ্রীপুর, গাজীপুর · 📞 01641-161446</p>
+  <button class="linkbtn" onclick="show('admin')">মালিকের লগইন (অ্যাডমিন)</button>
+</footer>
+
+<!-- Assistant -->
+<button id="chatFab" onclick="toggleChat()">🤖 সহকারী</button>
+<div id="chatBox" class="hidden">
+  <div class="chathead">মুদি বন্ধু সহকারী <button onclick="toggleChat()">✕</button></div>
+  <div id="chatMsgs"><div class="cmsg bot">আসসালামু আলাইকুম! পণ্যের নাম লিখলে দাম ও স্টক জানাব। অর্ডার নম্বর + মোবাইল নম্বর লিখলে অর্ডারের অবস্থা জানাব।</div></div>
+  <form id="chatForm"><input id="chatInput" placeholder="প্রশ্ন লিখুন…" autocomplete="off"><button class="bigbtn primary" type="submit">পাঠান</button></form>
+</div>
+
+<div id="toast" class="hidden"></div>
+<script src="/app.js"></script>
+</body>
+</html>
