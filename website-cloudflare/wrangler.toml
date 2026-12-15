@@ -16,7 +16,7 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "mudi-bondhu-ghar"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "fb6f2685-984a-4bfb-920b-99685ba13321"
 
 # অ্যাডমিন পাসওয়ার্ড এখানে লিখবেন না।
 # হয় প্রথমবার ওয়েবসাইট খুলে নিজে পাসওয়ার্ড বানান (সহজ),
