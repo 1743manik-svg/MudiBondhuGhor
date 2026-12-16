@@ -149,6 +149,46 @@ r = await call('POST', '/api/admin/backup', backup, cookie);
 check('backup import round-trip', r.status === 200);
 r = await call('GET', '/api/products');
 check('products survive import', r.data.products.length === 12);
+console.log('— media chunk upload —');
+{
+  // ~900KB এলোমেলো বাইট: base64 ~1.2M অক্ষর = 400KB করে 3+ টুকরো
+  const raw = new Uint8Array(900000);
+  for (let i = 0; i < raw.length; i += 65536) crypto.getRandomValues(raw.subarray(i, i + 65536));
+  let bin = '';
+  for (let i = 0; i < raw.length; i += 0x8000) bin += String.fromCharCode.apply(null, raw.subarray(i, i + 0x8000));
+  const b64 = btoa(bin);
+  const CH = 400000, total = Math.ceil(b64.length / CH), upId = 'testmedia1234567890abcdef';
+  r = await call('POST', '/api/admin/media', { upload_id: upId, seq: 0, total, mime: 'video/mp4', data: b64.slice(0, CH) });
+  check('media upload blocked without login', r.status === 401, String(r.status));
+  r = await call('POST', '/api/admin/media', { upload_id: upId, seq: 0, total, mime: 'text/html', data: b64.slice(0, CH) }, cookie);
+  check('media bad mime rejected', r.status === 400);
+  r = await call('POST', '/api/admin/media', { upload_id: upId, seq: 0, total, mime: 'video/mp4', data: 'A'.repeat(CH + 1) }, cookie);
+  check('media oversize chunk rejected', r.status === 400);
+  r = await call('POST', '/api/admin/media', { upload_id: upId, seq: 0, total: 61, mime: 'video/mp4', data: b64.slice(0, CH) }, cookie);
+  check('media too many chunks rejected', r.status === 400);
+  let last;
+  for (let seq = 0; seq < total; seq++)
+    last = await call('POST', '/api/admin/media', { upload_id: upId, seq, total, mime: 'video/mp4', data: b64.slice(seq * CH, (seq + 1) * CH) }, cookie);
+  check('media chunks accepted + complete', last.status === 200 && last.data.complete === true && last.data.url === '/media/' + upId, JSON.stringify(last.data));
+  const mres = await worker.fetch(new Request('http://test/media/' + upId), env);
+  const got = new Uint8Array(await mres.arrayBuffer());
+  check('GET /media byte-identical', mres.status === 200 && got.length === raw.length && got.every((b, i) => b === raw[i]));
+  check('GET /media content-type + cache', (mres.headers.get('content-type') || '').includes('video/mp4') && (mres.headers.get('cache-control') || '').includes('immutable'));
+  const rres = await worker.fetch(new Request('http://test/media/' + upId, { headers: { range: 'bytes=100-199' } }), env);
+  const rgot = new Uint8Array(await rres.arrayBuffer());
+  check('GET /media range 206', rres.status === 206 && rgot.length === 100 && rgot.every((b, i) => b === raw[100 + i])
+    && rres.headers.get('content-range') === `bytes 100-199/${raw.length}`);
+  // অসম্পূর্ণ আপলোড → 404
+  await call('POST', '/api/admin/media', { upload_id: 'incomplete1234567890', seq: 0, total: 3, mime: 'image/jpeg', data: b64.slice(0, 1000) }, cookie);
+  const ires = await worker.fetch(new Request('http://test/media/incomplete1234567890'), env);
+  check('GET /media incomplete 404', ires.status === 404);
+  const nres = await worker.fetch(new Request('http://test/media/doesnotexist123'), env);
+  check('GET /media missing 404', nres.status === 404);
+  // ছবি ব্যানার/পণ্যে /media লিংক বসানো যায়
+  r = await call('PATCH', '/api/admin/products/1', { image_url: '/media/' + upId }, cookie);
+  check('product image_url /media saved', r.data.item.image_url === '/media/' + upId);
+}
+
 r = await call('POST', '/api/admin/logout', {}, cookie);
 check('logout ok', r.status === 200);
 r = await call('GET', '/api/admin/dashboard', undefined, cookie);

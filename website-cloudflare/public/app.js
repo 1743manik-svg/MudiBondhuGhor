@@ -1,8 +1,7 @@
 // মুদি বন্ধু ঘর — approved-design frontend (emerald/amber), existing /api/* only.
-// ব্যানার ভিডিও: অ্যাডমিন ফোন থেকে ভিডিও বাছলে সঙ্গে সঙ্গে ব্যানারে চলবে।
-// ছোট ভিডিও (প্রায় ১.৪MB-এর নিচে) হলে banners.image_url-এ data URL হিসেবে
-// স্থায়ীভাবে রাখার চেষ্টা করা হয়; বড় ভিডিও স্থায়ী রাখতে আলাদা ফাইল
-// স্টোরেজ (যেমন R2) লাগবে — তখন ভিডিওটা শুধু ওইবারের জন্য চলবে।
+// ছবি/ভিডিও আপলোড: ফাইল base64 টুকরো (chunk) করে /api/admin/media দিয়ে
+// D1-এর media_chunks টেবিলে রাখা হয়, তারপর /media/<id> লিংক দিয়ে চলে।
+// ভিডিওর লিংকে ?v=1 থাকে যাতে ব্যানার বোঝে এটা ভিডিও (banners.link='video'-ও থাকে)।
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
@@ -19,20 +18,72 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(data.error || 'কিছু একটা ভুল হয়েছে, আবার চেষ্টা করুন');
   return data;
 }
-function toast(msg) {
+function toast(msg, ms = 3200) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, 3200);
+  clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, ms);
+}
+
+/* ---------- chunked media upload ---------- */
+const MEDIA_CHUNK = 400000;            // প্রতি অনুরোধে base64 অক্ষর (সার্ভারের সীমা)
+const MEDIA_MAX_BYTES = 18 * 1024 * 1024;
+function blobToBase64(blob) {
+  return blob.arrayBuffer().then(buf => {
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  });
+}
+// blob/File বা data URL আপলোড করে /media/<id> লিংক ফেরত দেয়।
+// onProgress(শতাংশ) প্রতিটা টুকরোর পর ডাকা হয়। ব্যর্থ হলে Error ছোড়ে —
+// ডাকার জায়গায় অবশ্যই বাংলা বার্তা দেখাতে হবে (নীরব catch নয়)।
+async function uploadMedia(source, mime, onProgress) {
+  let b64;
+  if (typeof source === 'string') {           // data URL
+    const comma = source.indexOf(',');
+    mime = mime || (source.slice(5, source.indexOf(';')) || 'image/jpeg');
+    b64 = comma >= 0 ? source.slice(comma + 1) : source;
+  } else {
+    mime = mime || source.type || 'application/octet-stream';
+    if (source.size > MEDIA_MAX_BYTES)
+      throw new Error('ফাইলটা অনেক বড় (১৮MB-এর বেশি)। ছোট/খাটো MP4 ভিডিও বাছুন, তারপর আবার চেষ্টা করুন।');
+    b64 = await blobToBase64(source);
+  }
+  const total = Math.max(1, Math.ceil(b64.length / MEDIA_CHUNK));
+  if (total > 60) throw new Error('ফাইলটা অনেক বড়। ছোট/খাটো MP4 ভিডিও বাছুন, তারপর আবার চেষ্টা করুন।');
+  const uploadId = [...crypto.getRandomValues(new Uint8Array(16))]
+    .map(b => b.toString(16).padStart(2, '0')).join('');
+  for (let seq = 0; seq < total; seq++) {
+    const chunk = b64.slice(seq * MEDIA_CHUNK, (seq + 1) * MEDIA_CHUNK);
+    let lastErr = null;
+    for (let attempt = 0; attempt < 3; attempt++) {   // নেটওয়ার্ক আটকালে আবার চেষ্টা
+      try {
+        await api('/api/admin/media', {
+          method: 'POST',
+          body: JSON.stringify({ upload_id: uploadId, seq, total, mime, data: chunk }),
+        });
+        lastErr = null; break;
+      } catch (e) {
+        lastErr = e;
+        if (attempt < 2) await new Promise(r => setTimeout(r, 1200 * (attempt + 1)));
+      }
+    }
+    if (lastErr) throw new Error('আপলোড মাঝপথে আটকে গেছে (' + lastErr.message + ')। ইন্টারনেট দেখে আবার চেষ্টা করুন।');
+    if (onProgress) onProgress(Math.round(((seq + 1) / total) * 100));
+  }
+  return '/media/' + uploadId + (mime.startsWith('video/') ? '?v=1' : '');
 }
 function showResult(el, html, isErr) {
   el.innerHTML = `<div class="result${isErr ? ' err' : ''}">${html}</div>`;
 }
 
 /* ---------- ব্যানার ---------- */
-function setBannerMedia(src) {
+function setBannerMedia(src, forceVideo) {
   const v = $('#bannerVideo'), img = $('#bannerImg'), banner = $('#banner');
   $('#bannerMsg').hidden = true;
   if (!src) { v.hidden = true; img.hidden = true; banner.classList.remove('has-media'); $('#bannerControls').hidden = true; return; }
-  const isVideo = src.startsWith('data:video') || /\.(mp4|webm|mov|3gp|m4v)(\?|$)/i.test(src);
+  const isVideo = !!forceVideo || src.startsWith('data:video') || /[?&]v=1(&|$)/.test(src) || /\.(mp4|webm|mov|3gp|m4v)(\?|$)/i.test(src);
   if (isVideo) {
     img.hidden = true; v.hidden = false; banner.classList.add('has-media');
     if (v.getAttribute('src') !== src) v.src = src;
@@ -72,14 +123,13 @@ function openBannerEditor() {
       <input id="bnTitle" placeholder="ব্যানারের বড় লেখা" value="${esc($('#bannerTitle').textContent)}">
       <input id="bnSubtitle" placeholder="ছোট লেখা" value="${esc($('#bannerSubtitle').textContent)}">
     </div>
-    <p class="hint">ভিডিও/ছবি বাছুন — বাছলেই ব্যানারে চলবে। ছোট ভিডিও হলে স্থায়ীভাবে থেকে যাবে; বড় ভিডিও শুধু এইবার চলবে।</p>
+    <p class="hint">ভিডিও/ছবি বাছুন — বাছলেই ব্যানারে চলবে আর আপলোড হয়ে স্থায়ীভাবে থেকে যাবে (ভিডিও সর্বোচ্চ প্রায় ১৮MB)।</p>
     <div class="row-btns">
-      <button class="big-btn amber-btn" id="bnPick">🎬 ভিডিও / ছবি বাছুন</button>
+      <label class="big-btn amber-btn upload-label" for="bannerFile">🎬 ভিডিও / ছবি বাছুন</label>
       <button class="big-btn green" id="bnSave">লেখা সেভ করুন</button>
       <button class="big-btn" id="bnClose" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
     </div>`);
   $('#bnClose').onclick = closeModal;
-  $('#bnPick').onclick = () => $('#bannerFile').click();
   $('#bnSave').onclick = async () => {
     try {
       const payload = { title: $('#bnTitle').value, subtitle: $('#bnSubtitle').value };
@@ -93,24 +143,47 @@ function openBannerEditor() {
 $('#bannerFile').onchange = async e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return;
-  if (!/^(video|image)\//.test(file.type)) return toast('শুধু ভিডিও বা ছবি বাছুন');
+  if (!/^(video|image)\//.test(file.type)) return toast('শুধু ভিডিও বা ছবি বাছুন', 5000);
+  const isVideo = file.type.startsWith('video/');
+  if (isVideo && file.size > MEDIA_MAX_BYTES)
+    return toast('ভিডিওটা অনেক বড় (১৮MB-এর বেশি)। ছোট/খাটো MP4 ভিডিও বাছুন।', 7000);
   closeModal();
-  setBannerMedia(URL.createObjectURL(file));
-  toast('🎬 ব্যানারে চলছে');
-  // ছোট ফাইল হলে স্থায়ীভাবে রাখার চেষ্টা (banners.image_url data URL)
+  const objectUrl = URL.createObjectURL(file);
+  setBannerMedia(objectUrl, isVideo);   // আপলোডের আগেই সঙ্গে সঙ্গে চলবে
+  const msg = $('#bannerMsg');
   try {
-    let dataUrl = null;
-    if (file.type.startsWith('image/')) dataUrl = await compressImage(file, 1200, 0.8);
-    else if (file.size <= 1400000) dataUrl = await fileToDataUrl(file);
-    if (dataUrl && bannerId) {
-      await api(`/api/admin/banners/${bannerId}`, { method: 'PATCH', body: JSON.stringify({ image_url: dataUrl }) });
-      toast('✅ ব্যানার স্থায়ীভাবে সেভ হয়েছে');
-    } else if (file.type.startsWith('video/')) {
-      const m = $('#bannerMsg');
-      m.textContent = 'ভিডিওটা বড়, তাই শুধু এইবার চলছে। ছোট MP4 ভিডিও দিলে স্থায়ীভাবে থেকে যাবে।';
-      m.hidden = false;
+    let url;
+    if (isVideo) {
+      url = await uploadMedia(file, file.type, pct => {
+        msg.textContent = `⏳ ভিডিও আপলোড হচ্ছে… ${bn(pct)}% — পেজ বন্ধ করবেন না`;
+        msg.hidden = false;
+      });
+    } else {
+      let dataUrl = await compressImage(file, 1200, 0.8);
+      if (dataUrl.length > 350000) dataUrl = await compressImage(file, 800, 0.65);
+      url = await uploadMedia(dataUrl, 'image/jpeg', pct => toast(`⏳ ছবি আপলোড হচ্ছে… ${bn(pct)}%`, 8000));
     }
-  } catch (err) { /* চলমান ভিডিও থামবে না */ }
+    if (bannerId) {
+      await api(`/api/admin/banners/${bannerId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ image_url: url, link: isVideo ? 'video' : '' }),
+      });
+    } else {
+      const r = await api('/api/admin/banners', {
+        method: 'POST',
+        body: JSON.stringify({ title: $('#bannerTitle').textContent, subtitle: $('#bannerSubtitle').textContent, image_url: url, link: isVideo ? 'video' : '', sort: 1, active: 1 }),
+      });
+      bannerId = r.item.id;
+    }
+    msg.hidden = true;
+    setBannerMedia(url, isVideo);
+    URL.revokeObjectURL(objectUrl);
+    toast('✅ ব্যানার আপলোড ও সেভ হয়েছে — সবার ফোনে দেখাবে', 5000);
+  } catch (err) {
+    msg.textContent = '❌ ' + err.message;
+    msg.hidden = false;
+    toast('❌ ব্যানার সেভ হয়নি: ' + err.message, 7000);
+  }
 };
 function fileToDataUrl(file) {
   return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
@@ -140,7 +213,7 @@ async function loadShop() {
     bannerId = b.id;
     if (b.title) $('#bannerTitle').textContent = b.title;
     if (b.subtitle) $('#bannerSubtitle').textContent = b.subtitle;
-    if (b.image_url) setBannerMedia(b.image_url);
+    if (b.image_url) setBannerMedia(b.image_url, b.link === 'video');
   }
   $('#coArea').innerHTML = (shop.delivery_areas || []).map(a =>
     `<option value="${a.id}">${esc(a.name)} — ডেলিভারি ${a.charge ? tk(a.charge) : 'ফ্রী'}</option>`).join('');
@@ -556,7 +629,8 @@ function openProductEditor(p) {
       <input id="peStock" type="number" placeholder="স্টক" value="${p.stock ?? ''}">
       <input id="peUnit" placeholder="একক (কেজি/প্যাকেট/টি)" value="${esc(p.unit || 'টি')}">
       <label class="fld-label">পণ্যের ছবি</label>
-      <input id="pePhoto" type="file" accept="image/*">
+      <label class="big-btn amber-btn upload-label" for="pePhoto">📷 ছবি বাছুন / তুলুন</label>
+      <input id="pePhoto" type="file" accept="image/*" class="file-input-hidden">
       <div id="pePhotoPrev">${p.image_url ? `<img src="${esc(p.image_url)}" style="max-width:160px;border-radius:12px">` : ''}</div>
       <label><input type="checkbox" id="peActive" ${p.active ? 'checked' : ''}> পণ্য চালু আছে</label>
       <label><input type="checkbox" id="peSample" ${p.is_sample ? 'checked' : ''}> নমুনা দাম (আসল দাম বসালে টিক তুলে দিন)</label>
@@ -565,16 +639,38 @@ function openProductEditor(p) {
       <button class="big-btn green" id="peSave">✅ সেভ করুন</button>
       <button class="big-btn" id="peCancel" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
     </div><div id="peMsg"></div>`);
-  let photoData = p.image_url || '';
+  let photoData = p.image_url || '';   // আগের ছবির লিংক (থাকলে)
+  let newPhoto = null;                  // নতুন বাছা ছবি (data URL), সেভের সময় আপলোড হবে
   $('#peCancel').onclick = closeModal;
   $('#pePhoto').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    if (!f.type.startsWith('image/')) return toast('শুধু ছবি বাছুন', 5000);
     try {
-      photoData = await compressImage(f, 800, 0.75);
-      $('#pePhotoPrev').innerHTML = `<img src="${photoData}" style="max-width:160px;border-radius:12px">`;
-    } catch (err) { toast('ছবি পড়া যায়নি'); }
+      toast('⏳ ছবি তৈরি হচ্ছে…', 8000);
+      newPhoto = await compressImage(f, 800, 0.75);
+      if (newPhoto.length > 350000) newPhoto = await compressImage(f, 600, 0.6);
+      $('#pePhotoPrev').innerHTML = `<img src="${newPhoto}" style="max-width:160px;border-radius:12px">`;
+      toast('✅ ছবি বাছা হয়েছে — এখন “সেভ করুন” চাপুন', 5000);
+    } catch (err) { toast('❌ ছবি পড়া যায়নি — অন্য ছবি বাছুন', 6000); }
   };
   $('#peSave').onclick = async () => {
+    const saveBtn = $('#peSave');
+    saveBtn.disabled = true;
+    try {
+      if (newPhoto) {
+        photoData = await uploadMedia(newPhoto, 'image/jpeg', pct => {
+          saveBtn.textContent = `⏳ ছবি আপলোড হচ্ছে… ${bn(pct)}%`;
+          showResult($('#peMsg'), `ছবি আপলোড হচ্ছে… ${bn(pct)}% — পেজ বন্ধ করবেন না`);
+        });
+        newPhoto = null;
+      }
+    } catch (e) {
+      saveBtn.disabled = false; saveBtn.textContent = '✅ সেভ করুন';
+      showResult($('#peMsg'), '❌ ছবি আপলোড হয়নি: ' + esc(e.message), true);
+      toast('❌ ছবি আপলোড হয়নি: ' + e.message, 7000);
+      return;
+    }
+    saveBtn.textContent = '⏳ সেভ হচ্ছে…';
     const payload = {
       name: $('#peName').value, category_id: +$('#peCat').value, description: $('#peDesc').value,
       sale_price: +$('#peSale').value, offer_price: $('#peOffer').value === '' ? null : +$('#peOffer').value,
@@ -584,10 +680,14 @@ function openProductEditor(p) {
     try {
       if (isNew) await api('/api/admin/products', { method: 'POST', body: JSON.stringify(payload) });
       else await api(`/api/admin/products/${p.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
-      closeModal(); toast('✅ পণ্য সেভ হয়েছে');
+      closeModal(); toast('✅ পণ্য সেভ হয়েছে', 5000);
       await loadProducts();
       if (!$('#adminPanel').hidden) showAdminPanel();
-    } catch (e) { showResult($('#peMsg'), esc(e.message), true); }
+    } catch (e) {
+      saveBtn.disabled = false; saveBtn.textContent = '✅ সেভ করুন';
+      showResult($('#peMsg'), '❌ সেভ হয়নি: ' + esc(e.message), true);
+      toast('❌ সেভ হয়নি: ' + e.message, 7000);
+    }
   };
 }
 

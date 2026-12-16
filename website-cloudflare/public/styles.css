@@ -119,3 +119,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 [hidden]{display:none!important}
 
 .big-btn.maps{background:#fff;color:var(--emerald-dark);border:2px solid var(--emerald)}
+
+.upload-label{box-sizing:border-box}
+.file-input-hidden{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.big-btn[disabled]{opacity:.6}

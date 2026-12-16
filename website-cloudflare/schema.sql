@@ -73,3 +73,5 @@ SELECT 'আজকের অফার দেখুন','নির্বাচি�
 WHERE (SELECT COUNT(*) FROM banners)=1;
 
 INSERT OR IGNORE INTO settings(key,value) VALUES('announcement','ফ্রী হোম ডেলিভারি — আনসার রোড এলাকায়');
+
+CREATE TABLE IF NOT EXISTS media_chunks(id TEXT NOT NULL,seq INTEGER NOT NULL,data TEXT NOT NULL,mime TEXT NOT NULL,total INTEGER NOT NULL,PRIMARY KEY(id,seq));
