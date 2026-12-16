@@ -15,7 +15,11 @@ let activeCat = 0, searchQ = '', isAdmin = false, adminName = '', bannerId = nul
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || 'কিছু একটা ভুল হয়েছে, আবার চেষ্টা করুন');
+  if (!r.ok) {
+    const e = new Error(data.error || ('সার্ভার থেকে উত্তর আসেনি ঠিকমতো (কোড ' + r.status + ')'));
+    e.status = r.status; e.isServerError = true;
+    throw e;
+  }
   return data;
 }
 function toast(msg, ms = 3200) {
@@ -24,7 +28,7 @@ function toast(msg, ms = 3200) {
 }
 
 /* ---------- chunked media upload ---------- */
-const MEDIA_CHUNK = 400000;            // প্রতি অনুরোধে base64 অক্ষর (সার্ভারের সীমা)
+const MEDIA_CHUNK = 150000;            // প্রতি অনুরোধে base64 অক্ষর — ধীর নেটে ছোট টুকরো নিরাপদ (সার্ভার 400000 পর্যন্ত নেয়)
 const MEDIA_MAX_BYTES = 18 * 1024 * 1024;
 function blobToBase64(blob) {
   return blob.arrayBuffer().then(buf => {
@@ -51,26 +55,38 @@ async function uploadMedia(source, mime, onProgress) {
     b64 = await blobToBase64(source);
   }
   const total = Math.max(1, Math.ceil(b64.length / MEDIA_CHUNK));
-  if (total > 60) throw new Error('ফাইলটা অনেক বড়। ছোট/খাটো MP4 ভিডিও বাছুন, তারপর আবার চেষ্টা করুন।');
+  if (total > 160) throw new Error('ফাইলটা অনেক বড়। ছোট/খাটো MP4 ভিডিও বাছুন, তারপর আবার চেষ্টা করুন।');
   const uploadId = [...crypto.getRandomValues(new Uint8Array(16))]
     .map(b => b.toString(16).padStart(2, '0')).join('');
+  const BACKOFF = [1000, 2000, 4000, 8000, 15000];
+  let confirmed = 0;                     // সার্ভার নিশ্চিত করেছে এমন base64 অক্ষর
   for (let seq = 0; seq < total; seq++) {
     const chunk = b64.slice(seq * MEDIA_CHUNK, (seq + 1) * MEDIA_CHUNK);
     let lastErr = null;
-    for (let attempt = 0; attempt < 3; attempt++) {   // নেটওয়ার্ক আটকালে আবার চেষ্টা
+    for (let attempt = 0; attempt < 6; attempt++) {   // ধীর নেটেও ধৈর্য ধরে আবার চেষ্টা
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 60000);
       try {
         await api('/api/admin/media', {
-          method: 'POST',
+          method: 'POST', signal: ctl.signal,
           body: JSON.stringify({ upload_id: uploadId, seq, total, mime, data: chunk }),
         });
         lastErr = null; break;
       } catch (e) {
         lastErr = e;
-        if (attempt < 2) await new Promise(r => setTimeout(r, 1200 * (attempt + 1)));
-      }
+        // সার্ভার স্পষ্টভাবে না বললে (4xx) আবার চেষ্টা করে লাভ নেই
+        if (e.isServerError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) break;
+        if (attempt < 5) await new Promise(r => setTimeout(r, BACKOFF[attempt]));
+      } finally { clearTimeout(timer); }
     }
-    if (lastErr) throw new Error('আপলোড মাঝপথে আটকে গেছে (' + lastErr.message + ')। ইন্টারনেট দেখে আবার চেষ্টা করুন।');
-    if (onProgress) onProgress(Math.round(((seq + 1) / total) * 100));
+    if (lastErr) {
+      const pct = Math.round((confirmed / b64.length) * 100);
+      if (lastErr.isServerError)
+        throw new Error('সার্ভার আপলোড নেয়নি (' + bn(pct) + '% পর্যন্ত গিয়েছিল): ' + lastErr.message);
+      throw new Error('ইন্টারনেট সংযোগ মাঝপথে ছিন্ন হয়েছে (' + bn(pct) + '% পর্যন্ত আপলোড হয়েছিল)। ভালো নেটওয়ার্কে আবার চেষ্টা করুন।');
+    }
+    confirmed += chunk.length;
+    if (onProgress) onProgress(Math.round((confirmed / b64.length) * 100));
   }
   return '/media/' + uploadId + (mime.startsWith('video/') ? '?v=1' : '');
 }

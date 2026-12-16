@@ -177,9 +177,9 @@ async function ensureInit(db){
 
 // ---------- media (chunked upload: ছবি/ভিডিও D1-এ টুকরো করে রাখা) ----------
 // ফোনের বড় ছবি/ভিডিও একবারে data URL হিসেবে পাঠালে D1 row limit-এ আটকে যেত।
-// এখন ফ্রন্টএন্ড base64-কে <=400KB টুকরো করে পাঠায়, GET /media/:id জোড়া দিয়ে দেয়।
+// এখন ফ্রন্টএন্ড base64-কে 150KB টুকরো করে পাঠায় (সার্ভার 400KB পর্যন্ত নেয়), GET /media/:id জোড়া দিয়ে দেয়।
 const MEDIA_CHUNK_MAX = 400000;      // প্রতি অনুরোধে base64 অক্ষর
-const MEDIA_MAX_CHUNKS = 60;         // 60 x 400KB base64 ≈ 18MB ফাইল
+const MEDIA_MAX_CHUNKS = 160;        // 160 x 150KB base64 ≈ 18MB ফাইল (পুরোনো 400KB টুকরোও চলবে)
 const MEDIA_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const MEDIA_MIME_RE = /^(image|video)\/[a-z0-9][a-z0-9.+-]*$/i;
 async function serveMedia(db, req, id) {

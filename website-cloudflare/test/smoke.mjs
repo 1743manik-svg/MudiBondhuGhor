@@ -164,8 +164,10 @@ console.log('— media chunk upload —');
   check('media bad mime rejected', r.status === 400);
   r = await call('POST', '/api/admin/media', { upload_id: upId, seq: 0, total, mime: 'video/mp4', data: 'A'.repeat(CH + 1) }, cookie);
   check('media oversize chunk rejected', r.status === 400);
-  r = await call('POST', '/api/admin/media', { upload_id: upId, seq: 0, total: 61, mime: 'video/mp4', data: b64.slice(0, CH) }, cookie);
+  r = await call('POST', '/api/admin/media', { upload_id: upId, seq: 0, total: 161, mime: 'video/mp4', data: b64.slice(0, CH) }, cookie);
   check('media too many chunks rejected', r.status === 400);
+  r = await call('POST', '/api/admin/media', { upload_id: 'maxchunks1234567890', seq: 0, total: 160, mime: 'video/mp4', data: b64.slice(0, 150000) }, cookie);
+  check('media 160 small chunks accepted', r.status === 200 && r.data.total === 160);
   let last;
   for (let seq = 0; seq < total; seq++)
     last = await call('POST', '/api/admin/media', { upload_id: upId, seq, total, mime: 'video/mp4', data: b64.slice(seq * CH, (seq + 1) * CH) }, cookie);
