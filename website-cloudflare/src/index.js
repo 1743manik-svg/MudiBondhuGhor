@@ -370,7 +370,7 @@ export default {
       // ছবির ফাইলগুলো GitHub-এ base64 লেখা হিসেবে আছে (binary push হয় না),
       // তাই এখানে decode করে আসল ছবি হিসেবে পাঠানো হয়।
       if (env.ASSETS && (method === 'GET' || method === 'HEAD') &&
-          (p === '/logo.jpg' || p.startsWith('/products/') ||
+          (p === '/logo.jpg' || p === '/mudi-bondhu-ghar.apk' || p.startsWith('/products/') ||
            p === '/icon-192.png' || p === '/icon-512.png' ||
            p === '/icon-maskable-512.png' || p === '/apple-touch-icon.png')) {
         const asset = await env.ASSETS.fetch(req);
@@ -380,7 +380,8 @@ export default {
             const bytes = unb64(text);
             return new Response(method === 'HEAD' ? null : bytes, {
               headers: {
-                'Content-Type': p.endsWith('.png') ? 'image/png' : 'image/jpeg',
+                'Content-Type': p.endsWith('.apk') ? 'application/vnd.android.package-archive' : p.endsWith('.png') ? 'image/png' : 'image/jpeg',
+                ...(p.endsWith('.apk') ? { 'Content-Disposition': 'attachment; filename="mudi-bondhu-ghar.apk"' } : {}),
                 'Content-Length': String(bytes.length),
                 'Cache-Control': 'public, max-age=0, must-revalidate',
               },
