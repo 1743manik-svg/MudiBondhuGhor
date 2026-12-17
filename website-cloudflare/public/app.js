@@ -505,7 +505,7 @@ async function refreshAdminStatus() {
     const s = await api('/api/admin/status');
     isAdmin = !!s.logged_in; adminName = s.username || '';
     $('#bannerEditBtn').hidden = true;   // ব্যানার বদলানো শুধু মালিকের প্যানেল থেকে
-    const fb = $('#adminFloatBtn'); if (fb) fb.hidden = !(isAdmin && !isAdminPage);
+    
     return s;
   } catch (e) { return { setup_needed: false, logged_in: false }; }
 }
@@ -623,7 +623,7 @@ async function showAdminPanel() {
     $('#logoutBtn').onclick = async () => {
       await api('/api/admin/logout', { method: 'POST', body: '{}' }).catch(() => {});
       isAdmin = false; panel.hidden = true; $('#bannerEditBtn').hidden = true;
-      const fb = $('#adminFloatBtn'); if (fb) fb.hidden = true;
+      
       renderProducts(); toast('লগআউট হয়েছে');
       if (isAdminPage) location.href = '/';
     };
@@ -875,7 +875,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v6';
+const APP_VERSION = 'v7';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
@@ -1005,3 +1005,5 @@ if ('serviceWorker' in navigator) {
     else $('#products').innerHTML = errHtml;
   }
 })();
+
+const na=$('#navAccount'); if(na) na.onclick=()=>{const t=$('#trackOrderNo'); if(t){t.scrollIntoView({behavior:'smooth',block:'center'}); setTimeout(()=>t.focus(),400);}};
