@@ -267,20 +267,21 @@ async function loadProducts() {
 }
 function priceHtml(p) {
   const offer = p.offer_price && p.offer_price < p.sale_price;
+  const pct = offer ? Math.round((1 - p.offer_price / p.sale_price) * 100) : 0;
   return offer
-    ? `<span class="pprice">দাম: <b>${tk(p.offer_price)}</b> <s>${tk(p.sale_price)}</s></span>`
-    : `<span class="pprice">দাম: <b>${tk(p.sale_price)}</b></span>`;
+    ? `<span class="pprice"><b>${tk(p.offer_price)}</b><span class="pdisc">-${bn(pct)}%</span> <s>${tk(p.sale_price)}</s></span>`
+    : `<span class="pprice"><b>${tk(p.sale_price)}</b></span>`;
 }
 function productCard(p) {
   const offer = p.offer_price && p.offer_price < p.sale_price;
   const pct = offer ? Math.round((1 - p.offer_price / p.sale_price) * 100) : 0;
   return `<div class="pcard" id="pcard-${p.id}" data-pid="${p.id}">
     <div class="pphoto">
-      ${offer ? `<span class="offer-badge">${bn(pct)}% ছাড়</span>` : ''}
       ${p.is_sample ? '<span class="sample-tag">নমুনা দাম</span>' : ''}
       ${p.image_url ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}" loading="lazy">` : (CAT_ICON[p.category_name] || '🛍️')}
     </div>
     <div class="pbody">
+      <div class="pbadge-row"><span class="free-badge">🚚 ফ্রী ডেলিভারি</span></div>
       <div class="pname">${esc(p.name)}</div>
       ${p.description ? `<div class="pdesc">${esc(p.description)}</div>` : ''}
       <div class="punit">${esc(p.unit || '')}</div>
@@ -331,7 +332,10 @@ $('#searchInput').oninput = e => {
 /* ---------- কার্ট ---------- */
 function saveCart() { localStorage.setItem('mbg_cart', JSON.stringify(cart)); updateCartCount(); }
 function updateCartCount() {
-  $('#cartCount').textContent = bn(Object.values(cart).reduce((a, b) => a + b, 0));
+  const n = Object.values(cart).reduce((a, b) => a + b, 0);
+  $('#cartCount').textContent = bn(n);
+  const nc = $('#navCartCount');
+  if (nc) { nc.textContent = bn(n); nc.hidden = n <= 0; }
 }
 function addToCart(id, qty = 1) {
   cart[id] = (cart[id] || 0) + qty; saveCart();
@@ -343,37 +347,43 @@ function openProductDetail(p) {
   const offer = p.offer_price && p.offer_price < p.sale_price;
   const pct = offer ? Math.round((1 - p.offer_price / p.sale_price) * 100) : 0;
   let qty = 1;
-  const waText = encodeURIComponent(`আসসালামু আলাইকুম, আমি “${p.name}” অর্ডার করতে চাই। দাম: ${tk(offer ? p.offer_price : p.sale_price)}`);
   openModal(`
+    <button class="detail-back" id="dtClose" aria-label="ফিরে যান">← ফিরে যান</button>
     <div class="detail-photo">
-      ${offer ? `<span class="offer-badge">${bn(pct)}% ছাড়</span>` : ''}
       ${p.is_sample ? '<span class="sample-tag">নমুনা দাম</span>' : ''}
       ${p.image_url ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}">` : (CAT_ICON[p.category_name] || '🛍️')}
     </div>
-    <h2>${esc(p.name)}</h2>
-    ${p.description ? `<p>${esc(p.description)}</p>` : ''}
-    <div class="detail-price">দাম: <b>${tk(offer ? p.offer_price : p.sale_price)}</b>${offer ? ` <s>${tk(p.sale_price)}</s>` : ''} <small>/ ${esc(p.unit || 'টি')}</small></div>
+    <div class="pbadge-row"><span class="free-badge">🚚 ফ্রী ডেলিভারি</span></div>
+    <h2 class="detail-name">${esc(p.name)}</h2>
+    <div class="detail-price"><b>${tk(offer ? p.offer_price : p.sale_price)}</b>${offer ? `<span class="pdisc">-${bn(pct)}%</span> <s>${tk(p.sale_price)}</s>` : ''} <small>/ ${esc(p.unit || 'টি')}</small></div>
+    ${p.description ? `<p class="detail-desc">${esc(p.description)}</p>` : ''}
     <div class="detail-meta">
       <div>📦 ${p.stock > 0 ? `স্টক আছে: ${bn(p.stock)} ${esc(p.unit || '')}` : 'স্টক শেষ'}</div>
       <div>🚚 আনসার রোড এলাকায় ফ্রী হোম ডেলিভারি</div>
-      <div>💵 ক্যাশ অন ডেলিভারি</div>
     </div>
     <div class="qty-row"><span><b>পরিমাণ:</b></span>
       <div class="qty-ctl"><button id="dtDec" aria-label="কমান">−</button><span class="qty-num" id="dtQty">১</span><button id="dtInc" aria-label="বাড়ান">+</button></div>
     </div>
-    <div class="row-btns">
-      <button class="big-btn green" id="dtAdd" ${p.stock <= 0 ? 'disabled' : ''}>🧺 কার্টে যোগ করুন</button>
-      <a class="big-btn wa" href="https://wa.me/8801641161446?text=${waText}" target="_blank" rel="noopener">WhatsApp-এ অর্ডার করুন</a>
-      <button class="big-btn" id="dtClose" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
+    <div class="detail-actions">
+      <button class="buy-now-btn" id="dtBuy" ${p.stock <= 0 ? 'disabled' : ''}>এখনই কিনুন</button>
+      <button class="add-cart-btn" id="dtAdd" ${p.stock <= 0 ? 'disabled' : ''}>কার্টে যোগ করুন</button>
     </div>`);
+  $('#modalBox').classList.add('detail-page');
   $('#dtClose').onclick = closeModal;
   $('#dtInc').onclick = () => { qty = Math.min(qty + 1, Math.max(1, p.stock || 1)); $('#dtQty').textContent = bn(qty); };
   $('#dtDec').onclick = () => { qty = Math.max(1, qty - 1); $('#dtQty').textContent = bn(qty); };
-  $('#dtAdd').onclick = () => { addToCart(p.id, qty); closeModal(); openCart(); };
+  $('#dtAdd').onclick = () => addToCart(p.id, qty);
+  $('#dtBuy').onclick = () => { addToCart(p.id, qty); closeModal(); openCart(); };
 }
 function openCart() { $('#cartDrawer').hidden = false; $('#drawerBackdrop').hidden = false; renderCart(); }
 function closeCart() { $('#cartDrawer').hidden = true; $('#drawerBackdrop').hidden = true; }
 $('#cartBtn').onclick = openCart;
+function setBnavActive(id) {
+  document.querySelectorAll('.bnav-item').forEach(el => el.classList.toggle('active', el.id === id));
+}
+const navHome = $('#navHome'), navCart = $('#navCart');
+if (navHome) navHome.onclick = () => { setBnavActive('navHome'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+if (navCart) navCart.onclick = () => { setBnavActive('navCart'); openCart(); };
 $('#cartClose').onclick = closeCart;
 $('#drawerBackdrop').onclick = closeCart;
 async function renderCart() {
@@ -485,8 +495,8 @@ $('#cmpTrackBtn').onclick = async () => {
 };
 
 /* ---------- মডাল ---------- */
-function openModal(html) { $('#modalBox').innerHTML = html; $('#modalBackdrop').hidden = false; }
-function closeModal() { $('#modalBackdrop').hidden = true; }
+function openModal(html) { $('#modalBox').classList.remove('detail-page'); $('#modalBox').innerHTML = html; $('#modalBackdrop').hidden = false; }
+function closeModal() { $('#modalBackdrop').hidden = true; $('#modalBox').classList.remove('detail-page'); }
 $('#modalBackdrop').addEventListener('click', e => { if (e.target.id === 'modalBackdrop') closeModal(); });
 
 /* ---------- অ্যাডমিন ---------- */
