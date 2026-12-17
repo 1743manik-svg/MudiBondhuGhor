@@ -272,13 +272,23 @@ function priceHtml(p) {
     ? `<span class="pprice"><b>${tk(p.offer_price)}</b><span class="pdisc">-${bn(pct)}%</span> <s>${tk(p.sale_price)}</s></span>`
     : `<span class="pprice"><b>${tk(p.sale_price)}</b></span>`;
 }
+
+// পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
+// শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
+function productPhoto(p){
+  const map=[['চিনি','/products/sugar.jpg'],['লবণ','/products/salt.jpg'],['ডিম','/products/eggs.jpg'],['দুধ','/products/milk.jpg'],['সাবান','/products/soap.jpg']];
+  const hit=map.find(([k])=>(p.name||'').includes(k));
+  if(!hit) return p.image_url||'';
+  if(p.id===7) return hit[1];
+  return p.image_url||hit[1];
+}
 function productCard(p) {
   const offer = p.offer_price && p.offer_price < p.sale_price;
   const pct = offer ? Math.round((1 - p.offer_price / p.sale_price) * 100) : 0;
   return `<div class="pcard" id="pcard-${p.id}" data-pid="${p.id}">
     <div class="pphoto">
       ${p.is_sample ? '<span class="sample-tag">নমুনা দাম</span>' : ''}
-      ${p.image_url ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}" loading="lazy">` : (CAT_ICON[p.category_name] || '🛍️')}
+      ${productPhoto(p) ? `<img src="${esc(productPhoto(p))}" alt="${esc(p.name)}" loading="lazy">` : (CAT_ICON[p.category_name] || '🛍️')}
     </div>
     <div class="pbody">
       <div class="pbadge-row"><span class="free-badge">🚚 ফ্রী ডেলিভারি</span></div>
@@ -355,7 +365,7 @@ function openProductDetail(p) {
     <button class="detail-back" id="dtClose" aria-label="ফিরে যান">← ফিরে যান</button>
     <div class="detail-photo">
       ${p.is_sample ? '<span class="sample-tag">নমুনা দাম</span>' : ''}
-      ${p.image_url ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}">` : (CAT_ICON[p.category_name] || '🛍️')}
+      ${productPhoto(p) ? `<img src="${esc(productPhoto(p))}" alt="${esc(p.name)}">` : (CAT_ICON[p.category_name] || '🛍️')}
     </div>
     <div class="pbadge-row"><span class="free-badge">🚚 ফ্রী ডেলিভারি</span></div>
     <h2 class="detail-name">${esc(p.name)}</h2>
@@ -891,7 +901,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v17';
+const APP_VERSION = 'v18';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
