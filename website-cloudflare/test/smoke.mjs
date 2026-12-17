@@ -191,29 +191,50 @@ console.log('— media chunk upload —');
   check('product image_url /media saved', r.data.item.image_url === '/media/' + upId);
 }
 
-console.log('— one-time password reset —');
+console.log('— password reset removed —');
 {
-  let resetToken = '';
-  try { resetToken = readFileSync(new URL('../../.reset-token.txt', import.meta.url), 'utf8').trim(); } catch (e) {}
-  if (resetToken) {
-    r = await call('POST', '/api/admin/reset-password', { token: 'wrong-token-value', password: 'new-password-456' });
-    check('reset wrong token rejected', r.status === 401);
-    r = await call('POST', '/api/admin/reset-password', { token: resetToken, password: 'short' });
-    check('reset short password rejected', r.status === 400);
-    r = await call('POST', '/api/admin/reset-password', { token: resetToken, password: 'new-password-456' });
-    check('reset correct token ok', r.status === 200 && r.data.ok === true, JSON.stringify(r.data));
-    r = await call('GET', '/api/admin/dashboard', undefined, cookie);
-    check('reset clears old sessions', r.status === 401);
-    r = await call('POST', '/api/admin/login', { username: 'admin', password: 'test-password-123' });
-    check('old password fails after reset', r.status === 401);
-    r = await call('POST', '/api/admin/login', { username: 'admin', password: 'new-password-456' });
-    check('new password works after reset', r.status === 200 && r.setCookie.includes('session='));
-    const cookie2 = r.setCookie.split(';')[0];
-    r = await call('GET', '/api/admin/audit', undefined, cookie2);
-    check('reset audit logged', r.data.log.some(x => x.action === 'password_reset'));
-  } else {
-    console.log('  (skip: .reset-token.txt not present)');
-  }
+  r = await call('POST', '/api/admin/reset-password', { token: 'anything', password: 'new-password-456' }, cookie);
+  check('reset endpoint gone (404)', r.status === 404, String(r.status));
+}
+
+console.log('— product save validation (ছবি দিলে পণ্য হারাবে না) —');
+{
+  const before = (await call('GET', '/api/admin/products/1', undefined, cookie)).data.item;
+  r = await call('PATCH', '/api/admin/products/1', { name: '' }, cookie);
+  check('PATCH empty name rejected', r.status === 400 && /নাম/.test(r.data.error || ''), JSON.stringify(r.data));
+  r = await call('PATCH', '/api/admin/products/1', { name: '   ' }, cookie);
+  check('PATCH blank name rejected', r.status === 400);
+  r = await call('PATCH', '/api/admin/products/1', { sale_price: 0 }, cookie);
+  check('PATCH zero sale_price rejected', r.status === 400);
+  r = await call('PATCH', '/api/admin/products/1', { sale_price: -50 }, cookie);
+  check('PATCH negative sale_price rejected', r.status === 400);
+  r = await call('PATCH', '/api/admin/products/1', { category_id: 99999 }, cookie);
+  check('PATCH invalid category rejected', r.status === 400);
+  r = await call('PATCH', '/api/admin/products/1', { category_id: null }, cookie);
+  check('PATCH null category rejected', r.status === 400);
+  r = await call('PATCH', '/api/admin/products/99999', { name: 'নেই' }, cookie);
+  check('PATCH missing product 404', r.status === 404);
+  const after = (await call('GET', '/api/admin/products/1', undefined, cookie)).data.item;
+  check('row unchanged after bad PATCHes',
+    after.name === before.name && after.sale_price === before.sale_price
+    && after.category_id === before.category_id && after.active === before.active,
+    JSON.stringify({ before, after }));
+  // শুধু ছবি বদলালে নাম/দাম/active আগের মতোই থাকবে (আসল বাগের রিগ্রেশন)
+  r = await call('PATCH', '/api/admin/products/1', { image_url: '/media/testmedia1234567890abcdef' }, cookie);
+  check('photo-only PATCH keeps product visible',
+    r.status === 200 && r.data.item.active === 1 && r.data.item.name === before.name
+    && r.data.item.sale_price === before.sale_price);
+  r = await call('GET', '/api/products');
+  const pub1 = r.data.products.find(p => p.id === 1);
+  check('public list still has product 1 with active flag', !!pub1 && pub1.active === 1 && !!pub1.image_url);
+  r = await call('POST', '/api/admin/products', { name: '', sale_price: 100, category_id: 1 }, cookie);
+  check('POST empty name rejected', r.status === 400);
+  r = await call('POST', '/api/admin/products', { name: 'পরীক্ষা পণ্য', sale_price: 0, category_id: 1 }, cookie);
+  check('POST zero price rejected', r.status === 400);
+  r = await call('POST', '/api/admin/products', { name: 'পরীক্ষা পণ্য', sale_price: 100, category_id: 99999 }, cookie);
+  check('POST invalid category rejected', r.status === 400);
+  r = await call('POST', '/api/admin/products', { name: 'পরীক্ষা পণ্য', sale_price: 100, category_id: 1, stock: 5, unit: 'টি', active: 1 }, cookie);
+  check('POST valid product ok', r.status === 201 && r.data.item.active === 1, JSON.stringify(r.data));
 }
 
 r = await call('POST', '/api/admin/logout', {}, cookie);

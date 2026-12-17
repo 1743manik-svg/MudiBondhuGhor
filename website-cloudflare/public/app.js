@@ -256,9 +256,15 @@ async function loadProducts() {
   const q = new URLSearchParams();
   if (activeCat) q.set('category', activeCat);
   if (searchQ) q.set('q', searchQ);
-  const r = await api('/api/products?' + q);
-  products = r.products;
-  renderProducts();
+  try {
+    const r = await api('/api/products?' + q);
+    products = r.products || [];
+    renderProducts();
+  } catch (e) {
+    // লোড ব্যর্থ হলে আগের তালিকাই থাকবে, পণ্য হঠাৎ উধাও হবে না
+    toast('❌ পণ্যের তালিকা লোড হয়নি: ' + e.message, 6000);
+    if (products.length) renderProducts();
+  }
 }
 function priceHtml(p) {
   const offer = p.offer_price && p.offer_price < p.sale_price;
@@ -269,7 +275,7 @@ function priceHtml(p) {
 function productCard(p) {
   const offer = p.offer_price && p.offer_price < p.sale_price;
   const pct = offer ? Math.round((1 - p.offer_price / p.sale_price) * 100) : 0;
-  return `<div class="pcard">
+  return `<div class="pcard" id="pcard-${p.id}" data-pid="${p.id}">
     <div class="pphoto">
       ${offer ? `<span class="offer-badge">${bn(pct)}% ছাড়</span>` : ''}
       ${p.is_sample ? '<span class="sample-tag">নমুনা দাম</span>' : ''}
@@ -502,32 +508,6 @@ async function openAdminLogin(known) {
     };
   }
 }
-function openPasswordReset(token) {
-  openModal(`
-    <h2>🔐 নতুন পাসওয়ার্ড বসান</h2>
-    <p class="hint">নতুন গোপন পাসওয়ার্ড দিন (কমপক্ষে ৮ অক্ষর)। এবার খাতায় লিখে রাখবেন, কারো সঙ্গে ভাগ করবেন না।</p>
-    <div class="form-grid">
-      <input id="rstPass" type="password" placeholder="নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)" autocomplete="new-password">
-      <input id="rstPass2" type="password" placeholder="আবার একই পাসওয়ার্ড দিন" autocomplete="new-password">
-    </div>
-    <div class="row-btns">
-      <button class="big-btn green" id="rstBtn">নতুন পাসওয়ার্ড বসান</button>
-      <button class="big-btn" id="rstCancel" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
-    </div><div id="rstMsg"></div>`);
-  $('#rstCancel').onclick = closeModal;
-  $('#rstBtn').onclick = async () => {
-    const pw = $('#rstPass').value, pw2 = $('#rstPass2').value;
-    if (pw.length < 8) return showResult($('#rstMsg'), 'পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের দিন', true);
-    if (pw !== pw2) return showResult($('#rstMsg'), 'দুইবারের পাসওয়ার্ড মিলছে না, আবার দিন', true);
-    try {
-      await api('/api/admin/reset-password', { method: 'POST', body: JSON.stringify({ token, password: pw }) });
-      history.replaceState(null, '', location.pathname);
-      toast('✅ নতুন পাসওয়ার্ড বসানো হয়েছে, এবার লগইন করুন');
-      await refreshAdminStatus();
-      openAdminLogin();
-    } catch (e) { showResult($('#rstMsg'), esc(e.message), true); }
-  };
-}
 async function showAdminPanel() {
   const panel = $('#adminPanel'); panel.hidden = false;
   panel.innerHTML = '<h2>👑 মালিকের প্যানেল</h2><p>লোড হচ্ছে…</p>';
@@ -667,25 +647,45 @@ async function adminTab(tab) {
 function aiDraft(c) {
   return `আসসালামু আলাইকুম ${c.name}, আপনার অভিযোগের জন্য দুঃখিত। বিষয়টা আমরা দেখছি (${c.type})। অনুগ্রহ করে একটু সময় দিন, আমরা যাচাই করে জানাচ্ছি। জরুরি প্রয়োজনে কল করুন 01641-161446। — মুদি বন্ধু ঘর`;
 }
-function openProductEditor(p) {
+async function openProductEditor(p) {
   const isNew = !p;
+  // কার্ডের তথ্যে active/cost_price থাকে না — অ্যাডমিন থেকে পুরো তথ্য এনে মেলানো হয়,
+  // নইলে "চালু আছে" টিক উঠে গিয়ে সেভ করলেই পণ্য লুকিয়ে যেত (আসল বাগ)।
+  if (p && p.id && isAdmin) {
+    try {
+      const r = await api('/api/admin/products/' + p.id);
+      if (r.item) p = { ...p, ...r.item };
+    } catch (e) { /* পুরো তথ্য না এলেও নিচের সুরক্ষা আছে */ }
+  }
   p = p || { name: '', category_id: (shop.categories[0] || {}).id, description: '', sale_price: '', cost_price: '', offer_price: '', stock: '', unit: 'টি', image_url: '', active: 1, is_sample: 0 };
+  if (p.active === undefined || p.active === null) p = { ...p, active: 1 };
+  const orig = { ...p };
+  const catKnown = (shop.categories || []).some(c => c.id === p.category_id);
   openModal(`
     <h2>${isNew ? '➕ নতুন পণ্য যোগ করুন' : '✏️ পণ্য Edit করুন'} <small>(শুধু অ্যাডমিন)</small></h2>
     <div class="form-grid">
+      <label class="fld-label">পণ্যের নাম *</label>
       <input id="peName" placeholder="পণ্যের নাম *" value="${esc(p.name)}">
-      <select id="peCat">${(shop.categories || []).map(c => `<option value="${c.id}"${p.category_id === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      <label class="fld-label">ক্যাটাগরি *</label>
+      <select id="peCat">${catKnown ? '' : '<option value="" selected>ক্যাটাগরি বেছে নিন</option>'}${(shop.categories || []).map(c => `<option value="${c.id}"${p.category_id === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      <label class="fld-label">ছোট বিবরণ</label>
       <textarea id="peDesc" rows="2" placeholder="ছোট বিবরণ">${esc(p.description || '')}</textarea>
-      <input id="peSale" type="number" placeholder="বিক্রয়মূল্য (৳) *" value="${p.sale_price ?? ''}">
+      <label class="fld-label">বিক্রয়মূল্য (৳) *</label>
+      <input id="peSale" type="number" min="1" placeholder="বিক্রয়মূল্য (৳) *" value="${p.sale_price ?? ''}">
+      <label class="fld-label">অফার দাম (ঐচ্ছিক)</label>
       <input id="peOffer" type="number" placeholder="অফার দাম (ঐচ্ছিক)" value="${p.offer_price ?? ''}">
+      <label class="fld-label">ক্রয়মূল্য (কাস্টমার দেখবে না)</label>
       <input id="peCost" type="number" placeholder="ক্রয়মূল্য (কাস্টমার দেখবে না)" value="${p.cost_price ?? ''}">
+      <label class="fld-label">স্টক</label>
       <input id="peStock" type="number" placeholder="স্টক" value="${p.stock ?? ''}">
+      <label class="fld-label">একক</label>
       <input id="peUnit" placeholder="একক (কেজি/প্যাকেট/টি)" value="${esc(p.unit || 'টি')}">
       <label class="fld-label">পণ্যের ছবি</label>
       <label class="big-btn amber-btn upload-label" for="pePhoto">📷 ছবি বাছুন / তুলুন</label>
       <input id="pePhoto" type="file" accept="image/*" class="file-input-hidden">
       <div id="pePhotoPrev">${p.image_url ? `<img src="${esc(p.image_url)}" style="max-width:160px;border-radius:12px">` : ''}</div>
-      <label><input type="checkbox" id="peActive" ${p.active ? 'checked' : ''}> পণ্য চালু আছে</label>
+      <label><input type="checkbox" id="peActive" ${p.active ? 'checked' : ''}> ✅ পণ্য চালু আছে (কাস্টমার দেখতে পাবে)</label>
+      <p class="hint">টিক তুলে দিলে পণ্যটা কাস্টমারের কাছে লুকিয়ে যাবে। সাধারণত টিক রাখুন।</p>
       <label><input type="checkbox" id="peSample" ${p.is_sample ? 'checked' : ''}> নমুনা দাম (আসল দাম বসালে টিক তুলে দিন)</label>
     </div>
     <div class="row-btns">
@@ -704,10 +704,24 @@ function openProductEditor(p) {
       if (newPhoto.length > 350000) newPhoto = await compressImage(f, 600, 0.6);
       $('#pePhotoPrev').innerHTML = `<img src="${newPhoto}" style="max-width:160px;border-radius:12px">`;
       toast('✅ ছবি বাছা হয়েছে — এখন “সেভ করুন” চাপুন', 5000);
-    } catch (err) { toast('❌ ছবি পড়া যায়নি — অন্য ছবি বাছুন', 6000); }
+    } catch (err) { newPhoto = null; toast('❌ ছবি পড়া যায়নি — অন্য ছবি বাছুন', 6000); }
   };
   $('#peSave').onclick = async () => {
     const saveBtn = $('#peSave');
+    // আগে যাচাই — ভুল থাকলে আপলোড/সেভ কিছুই হবে না, এডিটর খোলা থাকবে
+    const name = $('#peName').value.trim() || (orig.name || '').trim();
+    const salePrice = +$('#peSale').value || (orig.sale_price > 0 ? orig.sale_price : 0);
+    const categoryId = +$('#peCat').value || 0;
+    const fail = msg => { showResult($('#peMsg'), '❌ ' + esc(msg), true); toast('❌ ' + msg, 6000); };
+    if (!name) { fail('পণ্যের নাম লিখুন'); $('#peName').focus(); return; }
+    if (!(salePrice > 0)) { fail('বিক্রয়মূল্য ০-এর বেশি দিন'); $('#peSale').focus(); return; }
+    if (!categoryId || !(shop.categories || []).some(c => c.id === categoryId)) { fail('সঠিক ক্যাটাগরি বেছে নিন'); $('#peCat').focus(); return; }
+    const wantActive = $('#peActive').checked ? 1 : 0;
+    if (!wantActive && orig.active
+        && !confirm(`“${name}” পণ্যটা কাস্টমারের কাছে লুকিয়ে যাবে। তবুও বন্ধ করবেন?`)) {
+      $('#peActive').checked = true;
+      return;
+    }
     saveBtn.disabled = true;
     try {
       if (newPhoto) {
@@ -718,32 +732,59 @@ function openProductEditor(p) {
         newPhoto = null;
       }
     } catch (e) {
+      // ছবি আপলোড ব্যর্থ হলে পণ্য সেভ/লুকানো হবে না, এডিটর খোলা থাকবে
       saveBtn.disabled = false; saveBtn.textContent = '✅ সেভ করুন';
-      showResult($('#peMsg'), '❌ ছবি আপলোড হয়নি: ' + esc(e.message), true);
+      showResult($('#peMsg'), '❌ ছবি আপলোড হয়নি, পণ্য আগের মতোই আছে: ' + esc(e.message), true);
       toast('❌ ছবি আপলোড হয়নি: ' + e.message, 7000);
       return;
     }
     saveBtn.textContent = '⏳ সেভ হচ্ছে…';
+    // আগের তথ্যের ওপর নতুন লেখা বসানো — খালি ঘরে আগের মানই থাকবে
     const payload = {
-      name: $('#peName').value, category_id: +$('#peCat').value, description: $('#peDesc').value,
-      sale_price: +$('#peSale').value, offer_price: $('#peOffer').value === '' ? null : +$('#peOffer').value,
-      cost_price: +$('#peCost').value || 0, stock: +$('#peStock').value || 0, unit: $('#peUnit').value,
-      image_url: photoData, active: $('#peActive').checked ? 1 : 0, is_sample: $('#peSample').checked ? 1 : 0,
+      name,
+      category_id: categoryId,
+      description: $('#peDesc').value.trim() || orig.description || '',
+      sale_price: salePrice,
+      offer_price: $('#peOffer').value === '' ? (orig.offer_price ?? null) : (+$('#peOffer').value || null),
+      cost_price: $('#peCost').value === '' ? (orig.cost_price || 0) : (+$('#peCost').value || 0),
+      stock: $('#peStock').value === '' ? (orig.stock || 0) : (+$('#peStock').value || 0),
+      unit: $('#peUnit').value.trim() || orig.unit || 'টি',
+      image_url: photoData,
+      active: wantActive,
+      is_sample: $('#peSample').checked ? 1 : 0,
     };
     try {
-      if (isNew) await api('/api/admin/products', { method: 'POST', body: JSON.stringify(payload) });
-      else await api(`/api/admin/products/${p.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
-      closeModal(); toast('✅ পণ্য সেভ হয়েছে', 5000);
+      const r = isNew
+        ? await api('/api/admin/products', { method: 'POST', body: JSON.stringify(payload) })
+        : await api(`/api/admin/products/${orig.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      const saved = (r && r.item) || { ...payload, id: orig.id };
+      closeModal();
+      // ফিল্টার/খোঁজা সরিয়ে সব পণ্যে ফিরে সেভ করা পণ্যটাই দেখানো হবে
+      activeCat = 0; searchQ = '';
+      const si = $('#searchInput'); if (si) si.value = '';
+      renderPills();
       await loadProducts();
       if (!$('#adminPanel').hidden) showAdminPanel();
+      if (saved.active) {
+        toast(`✅ সেভ হয়েছে: ${saved.name || name}`, 6000);
+        const card = document.getElementById('pcard-' + saved.id);
+        if (card) {
+          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const oldOutline = card.style.outline, oldShadow = card.style.boxShadow;
+          card.style.outline = '4px solid #f59e0b';
+          card.style.boxShadow = '0 0 0 6px rgba(245,158,11,.35)';
+          setTimeout(() => { card.style.outline = oldOutline; card.style.boxShadow = oldShadow; }, 3500);
+        }
+      } else {
+        toast(`⚠️ সেভ হয়েছে, কিন্তু “${saved.name || name}” এখন বন্ধ — কাস্টমার দেখতে পাবে না। চালু করতে অ্যাডমিন প্যানেলের পণ্য তালিকা থেকে Edit করুন।`, 8000);
+      }
     } catch (e) {
       saveBtn.disabled = false; saveBtn.textContent = '✅ সেভ করুন';
-      showResult($('#peMsg'), '❌ সেভ হয়নি: ' + esc(e.message), true);
+      showResult($('#peMsg'), '❌ সেভ হয়নি, পণ্য আগের মতোই আছে: ' + esc(e.message), true);
       toast('❌ সেভ হয়নি: ' + e.message, 7000);
     }
   };
 }
-
 
 /* ---------- PWA: install + service worker ---------- */
 let deferredInstall = null;
@@ -781,9 +822,7 @@ if ('serviceWorker' in navigator) {
     await loadShop();
     await refreshAdminStatus();
     await loadProducts();
-    const resetToken = new URLSearchParams(location.search).get('reset');
-    if (resetToken) openPasswordReset(resetToken);
-    else if (isAdmin) showAdminPanel();
+    if (isAdmin) showAdminPanel();
   } catch (e) {
     $('#products').innerHTML = `<div class="result err">ওয়েবসাইট লোড হতে সমস্যা হচ্ছে। ইন্টারনেট দেখে আবার চেষ্টা করুন, অথবা কল করুন 01641-161446।</div>`;
   }

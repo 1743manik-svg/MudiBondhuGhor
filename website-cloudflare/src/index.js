@@ -8,9 +8,6 @@ const SHOP = { name: 'মুদি বন্ধু ঘর', address: 'মাও�
 const ORDER_STATUSES = ['new', 'accepted', 'confirmed', 'packaging', 'out_for_delivery', 'delivered', 'cancelled'];
 const PAYMENT_STATUSES = ['Pending', 'Paid', 'Failed', 'Refunded'];
 const PAYMENT_METHODS = ['COD', 'bKash', 'Nagad', 'Rocket', 'DBBL'];
-// একবারের পাসওয়ার্ড রিসেট: শুধু টোকেনের SHA-256 হ্যাশ এখানে আছে, আসল টোকেন কোডে নেই।
-// মালিক নতুন পাসওয়ার্ড বসিয়ে নিলে এই ধ্রুবক ও /api/admin/reset-password রুট সরিয়ে দিতে হবে।
-const RESET_TOKEN_HASH = '7ed22abd08e08ee702abc36d59b45968af96f6c9de15ac9537d8aacd5deec5d8';
 
 // ---------- helpers ----------
 const int = (v, d = 0) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : d; };
@@ -114,7 +111,7 @@ async function quote(db, items, areaId) {
 const pubProduct = p => ({
   id: p.id, name: p.name, category_id: p.category_id, category_name: p.category_name || '',
   description: p.description, sale_price: p.sale_price, offer_price: p.offer_price,
-  stock: p.stock, unit: p.unit, image_url: p.image_url, is_sample: !!p.is_sample,
+  stock: p.stock, unit: p.unit, image_url: p.image_url, is_sample: !!p.is_sample, active: p.active === undefined ? 1 : p.active,
 }); // cost_price কখনো কাস্টমারকে যায় না
 async function pubOrder(db, o) {
   const items = await all(db, 'SELECT product_name,unit,qty,unit_price,line_total FROM order_items WHERE order_id=?', o.id);
@@ -358,29 +355,6 @@ export default {
         if (t) await run(db, 'DELETE FROM sessions WHERE token=?', t);
         return json({ ok: true }, { 'Set-Cookie': 'session=; HttpOnly; Path=/; Max-Age=0' });
       }
-      // একবারের রিসেট লিংক (?reset=TOKEN) — ব্যবহারের পর এই রুট সরিয়ে দিতে হবে
-      if (p === '/api/admin/reset-password' && method === 'POST') {
-        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(body.token || '')));
-        const hex = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
-        let diff = hex.length ^ RESET_TOKEN_HASH.length;
-        for (let i = 0; i < Math.min(hex.length, RESET_TOKEN_HASH.length); i++) diff |= hex.charCodeAt(i) ^ RESET_TOKEN_HASH.charCodeAt(i);
-        if (diff !== 0) return err('লিংকটি ঠিক নয় বা মেয়াদ শেষ। আবার চেষ্টা করুন।', 401);
-        if (String(body.password || '').length < 8) return err('পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের দিন');
-        const hash = await hashPassword(String(body.password));
-        const existing = await one(db, "SELECT id,username FROM admin_users WHERE username='admin'")
-          || await one(db, 'SELECT id,username FROM admin_users ORDER BY id LIMIT 1');
-        let username = 'admin';
-        if (existing) {
-          username = existing.username;
-          await run(db, 'UPDATE admin_users SET password_hash=? WHERE id=?', hash, existing.id);
-        } else {
-          await run(db, 'INSERT INTO admin_users(username,password_hash) VALUES(?,?)', username, hash);
-        }
-        await run(db, 'DELETE FROM sessions');
-        await audit(db, username, 'password_reset', 'one-time reset link');
-        return json({ ok: true, username }, { 'Set-Cookie': 'session=; HttpOnly; Path=/; Max-Age=0' });
-      }
-
       // ---- admin API (login required) ----
       if (p.startsWith('/api/admin/')) {
         if (!admin) return err('লগইন প্রয়োজন', 401);
@@ -440,12 +414,24 @@ export default {
                   : str(body[c], c === 'image_url' ? 2000000 : 1000);
             }
             if (m[1] === 'products') {
+              // ভুল/খালি তথ্যে পণ্য নষ্ট বা লুকিয়ে যাবে না — সেভই হবে না
               if (!id && (!vals.name || !(vals.sale_price > 0))) return err('পণ্যের নাম ও বিক্রয়মূল্য আবশ্যক');
+              if (vals.name !== undefined && !vals.name) return err('পণ্যের নাম খালি রাখা যাবে না');
+              if (vals.sale_price !== undefined && !(vals.sale_price > 0)) return err('বিক্রয়মূল্য ০-এর বেশি হতে হবে');
+              if (vals.category_id !== undefined) {
+                const cat = vals.category_id ? await one(db, 'SELECT id FROM categories WHERE id=? AND active=1', vals.category_id) : null;
+                if (!cat) return err('সঠিক ক্যাটাগরি বেছে নিন');
+              }
               if (vals.offer_price !== undefined && vals.offer_price !== null && vals.offer_price <= 0) vals.offer_price = null;
+              if (vals.cost_price !== undefined && vals.cost_price !== null && vals.cost_price < 0) vals.cost_price = 0;
+              if (vals.stock !== undefined && vals.stock !== null && vals.stock < 0) vals.stock = 0;
+              if (vals.active !== undefined) vals.active = vals.active ? 1 : 0;
+              if (vals.is_sample !== undefined) vals.is_sample = vals.is_sample ? 1 : 0;
             }
             const keys = Object.keys(vals);
             if (id) {
               if (!keys.length) return err('কিছু বদলানো হয়নি');
+              if (!(await one(db, `SELECT id FROM ${table} WHERE id=?`, id))) return err('পাওয়া যায়নি', 404);
               await run(db, `UPDATE ${table} SET ${keys.map(k => k + '=?').join(',')} WHERE id=?`, ...keys.map(k => vals[k]), id);
               await audit(db, admin.username, 'update_' + table, `id=${id} ${keys.join(',')}`);
               return json({ item: await one(db, `SELECT * FROM ${table} WHERE id=?`, id) });
