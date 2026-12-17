@@ -230,6 +230,7 @@ async function loadShop() {
     if (b.title) $('#bannerTitle').textContent = b.title;
     if (b.subtitle) $('#bannerSubtitle').textContent = b.subtitle;
     if (b.image_url) setBannerMedia(b.image_url, b.link === 'video');
+    else { try { const parts = await Promise.all(['/banner1.txt','/banner2.txt'].map(u => fetch(u).then(r => r.text()))); const bin = atob(parts.join('')); const bytes = new Uint8Array(bin.length); for (let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i); setBannerMedia(URL.createObjectURL(new Blob([bytes],{type:'video/mp4'})), true); } catch(e) {} }
   }
   $('#coArea').innerHTML = (shop.delivery_areas || []).map(a =>
     `<option value="${a.id}">${esc(a.name)} — ডেলিভারি ${a.charge ? tk(a.charge) : 'ফ্রী'}</option>`).join('');
