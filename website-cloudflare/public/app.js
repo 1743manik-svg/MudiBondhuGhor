@@ -11,6 +11,7 @@ const STATUS_BN = { new: 'নতুন অর্ডার', accepted: 'অর্
 
 let shop = null, products = [], cart = JSON.parse(localStorage.getItem('mbg_cart') || '{}');
 let activeCat = 0, searchQ = '', isAdmin = false, adminName = '', bannerId = null;
+let bannerTitleText = 'ঘরে বসেই বাজার করুন!', bannerSubtitleText = 'মুদি জিনিস ও গ্যাস সিলিন্ডার — ফ্রী হোম ডেলিভারি (আনসার রোড)';
 
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
@@ -95,6 +96,14 @@ function showResult(el, html, isErr) {
 }
 
 /* ---------- ব্যানার ---------- */
+function updateTicker() {
+  const parts = [shop && shop.announcement, bannerTitleText, bannerSubtitleText,
+    '✅ আনসার রোডে ফ্রী হোম ডেলিভারি', '📞 কল/WhatsApp: 01641-161446', '💵 ক্যাশ অন ডেলিভারি']
+    .map(x => String(x || '').trim()).filter(Boolean);
+  const text = [...new Set(parts)].join('  •  ') + '  •  ';
+  const track = $('#tickerTrack');
+  track.innerHTML = `<span class="ticker-text">${esc(text)}</span><span class="ticker-text" aria-hidden="true">${esc(text)}</span>`;
+}
 function setBannerMedia(src, forceVideo) {
   const v = $('#bannerVideo'), img = $('#bannerImg'), banner = $('#banner');
   $('#bannerMsg').hidden = true;
@@ -103,10 +112,10 @@ function setBannerMedia(src, forceVideo) {
   if (isVideo) {
     img.hidden = true; v.hidden = false; banner.classList.add('has-media');
     if (v.getAttribute('src') !== src) v.src = src;
-    v.muted = true; $('#soundBtn').textContent = '🔊 সাউন্ড চালু করুন';
+    v.muted = true; $('#soundBtn').textContent = '🔊';
     $('#bannerControls').hidden = false;
-    v.play().then(() => $('#playPauseBtn').textContent = '⏸️ থামান')
-      .catch(() => { $('#playPauseBtn').textContent = '▶️ ভিডিও চালান'; });
+    v.play().then(() => $('#playPauseBtn').textContent = '⏸')
+      .catch(() => { $('#playPauseBtn').textContent = '▶'; });
     v.onerror = () => {
       const m = $('#bannerMsg');
       m.textContent = 'এই ভিডিওটা এই ফোনের ব্রাউজারে চলছে না। MP4 ভিডিও দিলে সুন্দর চলবে।';
@@ -119,14 +128,14 @@ function setBannerMedia(src, forceVideo) {
 }
 $('#playPauseBtn').onclick = () => {
   const v = $('#bannerVideo');
-  if (v.paused) { v.play(); $('#playPauseBtn').textContent = '⏸️ থামান'; }
-  else { v.pause(); $('#playPauseBtn').textContent = '▶️ ভিডিও চালান'; }
+  if (v.paused) { v.play(); $('#playPauseBtn').textContent = '⏸'; }
+  else { v.pause(); $('#playPauseBtn').textContent = '▶'; }
 };
 $('#soundBtn').onclick = () => {
   const v = $('#bannerVideo');
   v.muted = !v.muted;
   if (!v.muted) v.play().catch(() => {});
-  $('#soundBtn').textContent = v.muted ? '🔊 সাউন্ড চালু করুন' : '🔇 সাউন্ড বন্ধ করুন';
+  $('#soundBtn').textContent = v.muted ? '🔊' : '🔇';
 };
 $('#bannerEditBtn').onclick = () => {
   if (!isAdmin) return openAdminLogin();
@@ -136,12 +145,12 @@ function openBannerEditor() {
   openModal(`
     <h2>✏️ ব্যানার বদলান (শুধু অ্যাডমিন)</h2>
     <div class="form-grid">
-      <input id="bnTitle" placeholder="ব্যানারের বড় লেখা" value="${esc($('#bannerTitle').textContent)}">
-      <input id="bnSubtitle" placeholder="ছোট লেখা" value="${esc($('#bannerSubtitle').textContent)}">
+      <label class="fld-label">নিচের স্লাইড লেখা (বড়)</label><input id="bnTitle" placeholder="যেমন: ঘরে বসেই বাজার করুন!" value="${esc(bannerTitleText)}">
+      <label class="fld-label">নিচের স্লাইড লেখা (ছোট)</label><input id="bnSubtitle" placeholder="যেমন: ফ্রী হোম ডেলিভারি" value="${esc(bannerSubtitleText)}">
     </div>
-    <p class="hint">ভিডিও/ছবি বাছুন — বাছলেই ব্যানারে চলবে আর আপলোড হয়ে স্থায়ীভাবে থেকে যাবে (ভিডিও সর্বোচ্চ প্রায় ১৮MB)।</p>
+    <p class="hint">গ্যালারি থেকে ভিডিও/ছবি বাছুন — বাছলেই ব্যানারে চলবে আর আপলোড হয়ে স্থায়ীভাবে থেকে যাবে (ভিডিও সর্বোচ্চ প্রায় ১৮MB)। ব্যানারের ওপর কোনো লেখা থাকবে না; লেখা নিচে স্লাইড হয়ে যাবে।</p>
     <div class="row-btns">
-      <label class="big-btn amber-btn upload-label" for="bannerFile">🎬 ভিডিও / ছবি বাছুন</label>
+      <label class="big-btn amber-btn upload-label" for="bannerFile">🎬 গ্যালারি থেকে ভিডিও / ছবি যোগ করুন</label>
       <button class="big-btn green" id="bnSave">লেখা সেভ করুন</button>
       <button class="big-btn" id="bnClose" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
     </div>`);
@@ -151,8 +160,8 @@ function openBannerEditor() {
       const payload = { title: $('#bnTitle').value, subtitle: $('#bnSubtitle').value };
       if (bannerId) await api(`/api/admin/banners/${bannerId}`, { method: 'PATCH', body: JSON.stringify(payload) });
       else { const r = await api('/api/admin/banners', { method: 'POST', body: JSON.stringify({ ...payload, sort: 1, active: 1 }) }); bannerId = r.item.id; }
-      $('#bannerTitle').textContent = payload.title; $('#bannerSubtitle').textContent = payload.subtitle;
-      toast('✅ ব্যানারের লেখা সেভ হয়েছে'); closeModal();
+      bannerTitleText = payload.title; bannerSubtitleText = payload.subtitle; updateTicker();
+      toast('✅ স্লাইড লেখা সেভ হয়েছে'); closeModal();
     } catch (e) { toast(e.message); }
   };
 }
@@ -187,7 +196,7 @@ $('#bannerFile').onchange = async e => {
     } else {
       const r = await api('/api/admin/banners', {
         method: 'POST',
-        body: JSON.stringify({ title: $('#bannerTitle').textContent, subtitle: $('#bannerSubtitle').textContent, image_url: url, link: isVideo ? 'video' : '', sort: 1, active: 1 }),
+        body: JSON.stringify({ title: bannerTitleText, subtitle: bannerSubtitleText, image_url: url, link: isVideo ? 'video' : '', sort: 1, active: 1 }),
       });
       bannerId = r.item.id;
     }
@@ -227,11 +236,12 @@ async function loadShop() {
   const b = (shop.banners || [])[0];
   if (b) {
     bannerId = b.id;
-    if (b.title) $('#bannerTitle').textContent = b.title;
-    if (b.subtitle) $('#bannerSubtitle').textContent = b.subtitle;
+    if (b.title) bannerTitleText = b.title;
+    if (b.subtitle) bannerSubtitleText = b.subtitle;
     if (b.image_url) setBannerMedia(b.image_url, b.link === 'video');
     else { try { const parts = await Promise.all(['/banner1.txt','/banner2.txt'].map(u => fetch(u).then(r => r.text()))); const bin = atob(parts.join('')); const bytes = new Uint8Array(bin.length); for (let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i); setBannerMedia(URL.createObjectURL(new Blob([bytes],{type:'video/mp4'})), true); } catch(e) {} }
   }
+  updateTicker();
   $('#coArea').innerHTML = (shop.delivery_areas || []).map(a =>
     `<option value="${a.id}">${esc(a.name)} — ডেলিভারি ${a.charge ? tk(a.charge) : 'ফ্রী'}</option>`).join('');
   renderPills();

@@ -1,6 +1,6 @@
 // মুদি বন্ধু ঘর service worker — app shell cache only.
 // /api/, /media/ আর banner ভিডিও কখনো cache হয় না: দাম/অর্ডার সবসময় fresh।
-const CACHE = 'mbg-shell-v1';
+const CACHE = 'mbg-shell-v2';
 const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/manifest.webmanifest',
   '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/offline.html'];
 
