@@ -190,3 +190,12 @@ body.admin-mode{padding-bottom:0}
 body.admin-mode .bottom-nav{display:none!important}
 .toast{bottom:calc(80px + env(safe-area-inset-bottom))}
 .admin-float{bottom:calc(80px + env(safe-area-inset-bottom))}
+
+/* PWA install / auto-update */
+.big-btn.update-btn{background:var(--emerald-deep,#064e3b);color:#fff;font-weight:700}
+.app-status{margin:0;font-size:14px;color:var(--mut);text-align:center}
+.app-version{margin:4px 0;font-size:13px;color:var(--mut)}
+.update-bar{position:fixed;left:10px;right:10px;bottom:calc(68px + env(safe-area-inset-bottom));z-index:59;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#064e3b;color:#fff;border-radius:14px;padding:10px 12px;box-shadow:0 6px 20px rgba(6,78,59,.35);font-weight:700;font-size:15px}
+.update-bar[hidden]{display:none!important}
+.update-bar button{background:var(--amber);color:#451a03;border:0;border-radius:10px;padding:10px 16px;font-weight:800;font-size:15px;cursor:pointer;min-height:44px;flex:none}
+body.admin-mode .update-bar{bottom:calc(12px + env(safe-area-inset-bottom))}

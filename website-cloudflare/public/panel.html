@@ -122,6 +122,8 @@
       </a>
       <a class="big-btn maps" href="https://www.google.com/maps/search/?api=1&query=%E0%A6%AE%E0%A7%81%E0%A6%A6%E0%A6%BF%20%E0%A6%AC%E0%A6%A8%E0%A7%8D%E0%A6%A7%E0%A7%81%20%E0%A6%98%E0%A6%B0%201743%2C%20%E0%A6%AE%E0%A6%BE%E0%A6%93%E0%A6%A8%E0%A6%BE%2C%20%E0%A6%86%E0%A6%A8%E0%A6%B8%E0%A6%BE%E0%A6%B0%20%E0%A6%B0%E0%A7%8B%E0%A6%A1%2C%20%E0%A6%B6%E0%A7%8D%E0%A6%B0%E0%A7%80%E0%A6%AA%E0%A7%81%E0%A6%B0%2C%20%E0%A6%97%E0%A6%BE%E0%A6%9C%E0%A7%80%E0%A6%AA%E0%A7%81%E0%A6%B0" target="_blank" rel="noopener">📍 Google Map-এ দোকান দেখুন</a>
       <button class="big-btn install" id="installBtn" type="button">📱 অ্যাপ ইনস্টল করুন</button>
+      <button class="big-btn update-btn" id="updateBtn" type="button" hidden>🔄 নতুন আপডেট এসেছে — আপডেট করুন</button>
+      <p class="app-status" id="appStatus"></p>
       <a class="big-btn call" href="tel:01641161446">📞 কল করুন<br><small>01641-161446</small></a>
     </div>
   </section>
@@ -136,6 +138,7 @@
 </main>
 <footer>
   <p>মুদি বন্ধু ঘর • মাওনা, আনসার রোড, শ্রীপুর, গাজীপুর • 01641-161446</p>
+  <p class="app-version" id="footerVersion"></p>
   <a class="owner-link" id="ownerBtn" href="/panel.html">👑 মালিকের প্যানেল (পাসওয়ার্ড দিয়ে ঢুকুন)</a>
 </footer>
 
@@ -174,6 +177,7 @@
 
 <div class="modal-backdrop" id="modalBackdrop" hidden><div class="modal" id="modalBox"></div></div>
 <div class="toast" id="toast" hidden></div>
+<div class="update-bar" id="updateBar" hidden><span>🔄 নতুন আপডেট এসেছে</span><button type="button" id="updateBarBtn">আপডেট করুন</button></div>
 <nav class="bottom-nav shop-only" aria-label="নিচের মেনু">
   <button type="button" class="bnav-item active" id="navHome"><span class="bnav-icon">🏠</span><span>হোম</span></button>
   <a class="bnav-item" href="https://wa.me/8801641161446" target="_blank" rel="noopener"><span class="bnav-icon">💬</span><span>মেসেজ</span></a>

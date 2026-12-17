@@ -873,11 +873,23 @@ async function openProductEditor(p) {
   };
 }
 
-/* ---------- PWA: install + service worker ---------- */
+/* ---------- PWA: install + auto-update ---------- */
+// ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
+const APP_VERSION = 'v6';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
+const updateBtn = $('#updateBtn');
+const updateBar = $('#updateBar');
+const appStatus = $('#appStatus');
 const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+function setAppStatus(extra) {
+  const base = isStandalone ? '✅ অ্যাপ ইনস্টল করা আছে' : '📱 অ্যাপ হিসেবে ইনস্টল করা যাবে';
+  if (appStatus) appStatus.textContent = base + ' • সংস্করণ ' + APP_VERSION + (extra ? ' • ' + extra : '');
+  const fv = $('#footerVersion');
+  if (fv) fv.textContent = 'সংস্করণ ' + APP_VERSION;
+}
 if (installBtn && isStandalone) installBtn.hidden = true;
+setAppStatus();
 window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault();
   deferredInstall = e;
@@ -886,6 +898,7 @@ window.addEventListener('beforeinstallprompt', e => {
 window.addEventListener('appinstalled', () => {
   deferredInstall = null;
   if (installBtn) installBtn.hidden = true;
+  setAppStatus();
   toast('✅ অ্যাপ ইনস্টল হয়েছে! হোম স্ক্রিন থেকে খুলুন।', 5000);
 });
 if (installBtn) installBtn.onclick = async () => {
@@ -895,11 +908,80 @@ if (installBtn) installBtn.onclick = async () => {
     deferredInstall = null;
     if (choice && choice.outcome === 'accepted') installBtn.hidden = true;
   } else {
-    toast('📱 ইনস্টল করতে Chrome-এর উপরের ⋮ মেনুতে চাপ দিয়ে “Install app / অ্যাপ ইনস্টল করুন” অথবা “Add to Home screen” বাছুন।', 7000);
+    openModal(`
+      <h2>📱 অ্যাপ ইনস্টল করুন</h2>
+      <p>Chrome ব্রাউজারে এই পেজ খুলে:</p>
+      <p>১. উপরের ডানদিকের <strong>⋮</strong> মেনুতে চাপ দিন<br>
+      ২. <strong>“Install app / অ্যাপ ইনস্টল করুন”</strong> অথবা <strong>“Add to Home screen / হোম স্ক্রিনে যোগ করুন”</strong> বাছুন<br>
+      ৩. <strong>Install / যোগ করুন</strong> চাপ দিন</p>
+      <p>হোম স্ক্রিনে “মুদি বন্ধু” আইকন আসবে। ওয়েবসাইট আপডেট হলে অ্যাপ নিজে নিজে আপডেট হবে।</p>
+      <button class="big-btn green" id="installHelpClose" type="button">বুঝেছি</button>`);
+    $('#installHelpClose').onclick = closeModal;
   }
 };
+
+/* আপডেট: নতুন service worker waiting থাকলে বাটন দেখাও;
+   পেজ খোলার ৫ সেকেন্ডের মধ্যে এলে আর ব্যবহারকারী কিছু না ছুঁলে নিজে নিজে আপডেট। */
+let swReg = null, waitingWorker = null, updateRequested = false, reloading = false;
+const pageOpenedAt = Date.now();
+let userTouched = false;
+['pointerdown', 'keydown'].forEach(ev =>
+  window.addEventListener(ev, () => { userTouched = true; }, { once: true, passive: true }));
+
+function applyUpdate() {
+  const w = waitingWorker || (swReg && swReg.waiting);
+  if (!w) { location.reload(); return; }
+  updateRequested = true;
+  toast('⏳ আপডেট হচ্ছে…', 4000);
+  w.postMessage({ type: 'SKIP_WAITING' });
+  // controllerchange না এলে ৩ সেকেন্ড পর নিজে reload
+  setTimeout(() => { if (!reloading) { reloading = true; location.reload(); } }, 3000);
+}
+function showUpdate(worker) {
+  waitingWorker = worker;
+  if (updateBtn) updateBtn.hidden = false;
+  if (updateBar) updateBar.hidden = false;
+  setAppStatus('🔄 নতুন আপডেট এসেছে');
+  const fresh = Date.now() - pageOpenedAt < 5000 && !userTouched;
+  let autoDone = false;
+  try { autoDone = !!sessionStorage.getItem('mbg_auto_update'); } catch (e) {}
+  if (fresh && !autoDone) {
+    try { sessionStorage.setItem('mbg_auto_update', '1'); } catch (e) {}
+    applyUpdate();
+  }
+}
+if (updateBtn) updateBtn.onclick = applyUpdate;
+const updateBarBtn = $('#updateBarBtn');
+if (updateBarBtn) updateBarBtn.onclick = applyUpdate;
+
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!updateRequested || reloading) return;
+    reloading = true;
+    location.reload();
+  });
+  const checkForUpdate = () => {
+    if (!swReg) return;
+    if (swReg.waiting && navigator.serviceWorker.controller) showUpdate(swReg.waiting);
+    swReg.update().catch(() => {});
+  };
+  navigator.serviceWorker.register('/sw.js').then(reg => {
+    swReg = reg;
+    if (reg.waiting && navigator.serviceWorker.controller) showUpdate(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      if (!nw) return;
+      nw.addEventListener('statechange', () => {
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdate(nw);
+      });
+    });
+    checkForUpdate();                                    // খোলার সময়ই খোঁজ
+    setInterval(checkForUpdate, 30 * 60 * 1000);         // প্রতি ৩০ মিনিটে
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkForUpdate();
+    });
+    window.addEventListener('focus', checkForUpdate);
+  }).catch(() => {});
 }
 
 /* ---------- শুরু ---------- */
