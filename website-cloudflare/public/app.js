@@ -288,6 +288,7 @@ function productCard(p) {
       ${priceHtml(p)}
       <div class="pstock${p.stock <= 0 ? ' out' : (p.stock <= 5 ? ' low' : '')}">${p.stock > 0 ? (p.stock <= 5 ? `⚠️ স্টক কম: মাত্র ${bn(p.stock)} ${esc(p.unit || '')}` : `✅ স্টক আছে (${bn(p.stock)} ${esc(p.unit || '')})`) : 'স্টক শেষ'}</div>
       <button class="add-btn" data-add="${p.id}" ${p.stock <= 0 ? 'disabled' : ''}>🧺 কার্টে যোগ করুন</button>
+      ${isAdmin ? `<button class="edit-btn" data-edit="${p.id}">✏️ এডিট</button>` : ''}
     </div>
   </div>`;
 }
@@ -317,6 +318,7 @@ function renderProducts() {
       return rest.length ? `<h2 class="cat-title">🛍️ অন্যান্য</h2><div class="grid">${rest.map(productCard).join('')}</div>` : '';
     })();
   }
+  box.querySelectorAll('[data-edit]').forEach(el => el.onclick = async e => { e.stopPropagation(); try { const r = await api('/api/admin/products/' + el.dataset.edit); openProductEditor(r.item); } catch(err){ toast(err.message); } });
   box.querySelectorAll('[data-add]').forEach(el => el.onclick = e => { e.stopPropagation(); addToCart(+el.dataset.add); });
   box.querySelectorAll('.pcard').forEach(el => el.onclick = () =>
     openProductDetail(products.find(p => p.id === +el.dataset.pid)));
@@ -504,7 +506,8 @@ async function refreshAdminStatus() {
   try {
     const s = await api('/api/admin/status');
     isAdmin = !!s.logged_in; adminName = s.username || '';
-    $('#bannerEditBtn').hidden = true;   // ব্যানার বদলানো শুধু মালিকের প্যানেল থেকে
+    $('#bannerEditBtn').hidden = true;
+    if (products.length) renderProducts();
     
     return s;
   } catch (e) { return { setup_needed: false, logged_in: false }; }
@@ -875,7 +878,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v8';
+const APP_VERSION = 'v9';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
