@@ -2,7 +2,7 @@
 // নতুন সংস্করণ এলে পুরনোটা নিজে থেকে সরে না: পেজ "আপডেট করুন" বাটন দেখায়,
 // চাপ দিলে SKIP_WAITING বার্তা আসে, তখন নতুনটা চালু হয়ে পেজ reload হয়।
 // /api/, /media/ আর banner ভিডিও কখনো cache হয় না: দাম/অর্ডার সবসময় fresh।
-const CACHE = 'mbg-shell-v10';
+const CACHE = 'mbg-shell-v11';
 const SHELL = ['/', '/index.html', '/panel.html', '/styles.css', '/app.js', '/manifest.webmanifest',
   '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/offline.html'];
 

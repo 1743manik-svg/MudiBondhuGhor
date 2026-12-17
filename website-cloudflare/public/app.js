@@ -474,7 +474,7 @@ $('#trackBtn').onclick = async () => {
 $('#assistantBtn').onclick = async () => {
   try {
     const r = await api('/api/assistant', { method: 'POST', body: JSON.stringify({ message: $('#assistantInput').value }) });
-    showResult($('#assistantResult'), '🤖 ' + esc(r.reply));
+    const greet = window.__greeted ? '' : 'হ্যালো, আসসালামু আলাইকুম। মুদি বন্ধু ঘরে স্বাগতম। '; window.__greeted = true; showResult($('#assistantResult'), '🤖 ' + esc(greet + r.reply));
   } catch (e) { showResult($('#assistantResult'), esc(e.message), true); }
 };
 $('#cmpBtn').onclick = async () => {
@@ -575,7 +575,7 @@ async function showAdminPanel() {
   const panel = $('#adminPanel'); panel.hidden = false;
   panel.innerHTML = '<div class="admin-head"><h2>👑 মালিকের প্যানেল — মুদি বন্ধু ঘর</h2><p>লোড হচ্ছে…</p></div>';
   try {
-    const d = await api('/api/admin/dashboard');
+    const d = await api('/api/admin/dashboard'); window._maxDisc = d.max_discount_percent ?? 0;
     const advice = [];
     if (d.sample_products) advice.push(`⚠️ ${bn(d.sample_products)}টি পণ্যে এখনো নমুনা দাম আছে — আসল দাম/স্টক বসিয়ে “নমুনা” চিহ্ন তুলে দিন, তারপর কাস্টমারকে লিংক দিন।`);
     if (d.new_orders) advice.push(`📦 ${bn(d.new_orders)}টি নতুন অর্ডার এসেছে — অর্ডার ট্যাব থেকে নিশ্চিত করুন।`);
@@ -717,9 +717,20 @@ async function adminTab(tab) {
           <div><button class="small-btn amber" id="setBannerBtn">ব্যানার বদলান</button></div></div>
         <div class="admin-item"><b>💾 ব্যাকআপ</b><br>পণ্য, অর্ডারসহ সব তথ্যের কপি ডাউনলোড করে রাখুন।
           <div><button class="small-btn" id="setBackupBtn">ব্যাকআপ ডাউনলোড করুন</button></div></div>
+        <div class="admin-item"><b>🤝 AI সর্বোচ্চ ছাড় (%)</b><br>কাস্টমার দামাদামি করলে AI সর্বোচ্চ এই % পর্যন্ত ছাড় বলতে পারবে। ০ রাখলে AI কোনো ছাড় দেবে না, দাম নির্ধারিত বলবে।
+          <div class="form-grid"><input id="maxDiscInput" type="number" min="0" max="90" value="${esc(String(window._maxDisc ?? 0))}"></div>
+          <div><button class="small-btn amber" id="maxDiscSave">ছাড়ের সীমা সেভ করুন</button></div></div>
         <div class="admin-item"><b>🏪 দোকান</b><br>কাস্টমার যেভাবে দেখে সেভাবে দোকান খুলুন।
           <div><a class="small-btn ghost" href="/" style="display:inline-block;text-decoration:none">দোকান দেখুন</a></div></div>`;
       $('#setBannerBtn').onclick = () => openBannerEditor();
+      const mdSave = $('#maxDiscSave');
+      if (mdSave) mdSave.onclick = async () => {
+        try {
+          const v = Math.min(90, Math.max(0, parseInt($('#maxDiscInput').value, 10) || 0));
+          await api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify({ max_discount_percent: v }) });
+          window._maxDisc = v; toast('✅ AI ছাড়ের সীমা সেভ হয়েছে: ' + v + '%');
+        } catch (e) { toast(e.message); }
+      };
       $('#setBackupBtn').onclick = async () => {
         try {
           const data = await api('/api/admin/backup');
@@ -880,7 +891,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v10';
+const APP_VERSION = 'v11';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');

@@ -123,42 +123,186 @@ async function pubOrder(db, o) {
   };
 }
 
-// ---------- assistant (শুধু ডেটাবেস থেকে, বানানো তথ্য নয়) ----------
+// ---------- assistant (শুধু ডেটাবেস থেকে, বানানো তথ্য নয়; read-only, কিছু বদলায় না) ----------
+const BN_DIGITS = { '০':'0','১':'1','২':'2','৩':'3','৪':'4','৫':'5','৬':'6','৭':'7','৮':'8','৯':'9' };
+const toEnDigits = s => String(s).replace(/[০-৯]/g, d => BN_DIGITS[d]);
+// Banglish/ইংরেজি শব্দ -> বাংলা, যাতে "chini dam" লিখলেও বোঝে
+const BANGLISH = {
+  chini:'চিনি', sugar:'চিনি', lobon:'লবণ', salt:'লবণ', chal:'চাল', rice:'চাল', miniket:'মিনিকেট',
+  ata:'আটা', flour:'আটা', dal:'ডাল', lentil:'ডাল', mosur:'মসুর', holud:'হলুদ', turmeric:'হলুদ',
+  tel:'তেল', oil:'তেল', soyabin:'সয়াবিন', soybean:'সয়াবিন', sorisha:'সরিষা', mustard:'সরিষা',
+  dim:'ডিম', egg:'ডিম', eggs:'ডিম', dudh:'দুধ', milk:'দুধ', gura:'গুঁড়া', saban:'সাবান', soap:'সাবান',
+  gas:'গ্যাস', cylinder:'সিলিন্ডার', selinder:'সিলিন্ডার', refill:'রিফিল',
+  dam:'দাম', price:'দাম', rate:'দাম', koto:'কত', stock:'স্টক', ache:'আছে', ase:'আছে', available:'আছে',
+  delivery:'ডেলিভারি', charge:'চার্জ', free:'ফ্রী', order:'অর্ডার', kinbo:'কিনব', kinte:'কিনতে',
+  offer:'অফার', discount:'ছাড়', char:'ছাড়', kom:'কম', kombe:'কমবে', komano:'কমানো',
+  dokan:'দোকান', shop:'দোকান', thikana:'ঠিকানা', address:'ঠিকানা', kothay:'কোথায়',
+  phone:'ফোন', number:'নম্বর', whatsapp:'হোয়াটসঅ্যাপ', payment:'পেমেন্ট', taka:'টাকা', tk:'টাকা',
+  niche:'নিচে', upore:'উপরে', moddhe:'মধ্যে', ki:'কি', ache2:'আছে', list:'তালিকা',
+  bkash:'বিকাশ', nagad:'নগদ', rocket:'রকেট', cod:'ক্যাশ', cash:'ক্যাশ',
+  ovijog:'অভিযোগ', complaint:'অভিযোগ', problem:'সমস্যা', somossa:'সমস্যা',
+  category:'ক্যাটাগরি', ki2:'কি', sob:'সব', shob:'সব', ponno:'পণ্য', product:'পণ্য', products:'পণ্য',
+  sosta:'সস্তা', cheapest:'সস্তা', komdam:'সস্তা', details:'বিবরণ', biboron:'বিবরণ',
+};
+function normalizeMsg(message) {
+  let s = toEnDigits(str(message, 500)).toLowerCase();
+  s = s.replace(/[?!.,;:'"()\[\]{}।,॥|/\\_-]+/g, ' ');
+  const words = s.split(/\s+/).filter(Boolean).map(w => BANGLISH[w] || w);
+  return words.join(' ');
+}
+// বাংলার বিভক্তি ছাঁটা: চিনির->চিনি, তেলের->তেল, ডিমের->ডিম
+function stem(w) {
+  let s = w;
+  for (const suf of ['গুলোর','গুলো','গুলির','দের','এর','র','টা','টি','তে','য়','ে']) {
+    if (s.length > suf.length + 1 && s.endsWith(suf)) { s = s.slice(0, -suf.length); break; }
+  }
+  return s;
+}
+function editDist(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 99;
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 0; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    dp[i][j] = Math.min(dp[i-1][j] + 1, dp[i][j-1] + 1, dp[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return dp[a.length][b.length];
+}
+const effPrice = p => (p.offer_price && p.offer_price > 0 && p.offer_price < p.sale_price) ? p.offer_price : p.sale_price;
+function productLine(p) {
+  const price = effPrice(p);
+  return `“${p.name}” — দাম ৳${price} (${p.unit || 'টি'})${price < p.sale_price ? `, আগের দাম ৳${p.sale_price}` : ''}, স্টকে ${p.stock > 0 ? `আছে ${p.stock} ${p.unit || 'টি'}` : 'শেষ'}${p.is_sample ? ' (নমুনা দাম)' : ''}`;
+}
+const STOP = new Set(['দাম','কত','আছে','কি','কী','এর','র','টা','টি','দিন','বলুন','জানতে','চাই','পণ্য','সব','তালিকা','বিবরণ','স্টক','অফার','ছাড়','ডেলিভারি','অর্ডার','টাকা','নিচে','উপরে','মধ্যে','কম','বেশি','সস্তা','দোকান','আমি','আপনি','করব','করতে','হবে','নাকি','আর','ও','এবং','থেকে','জন্য','কেমন','কোথায়','ঠিকানা','ফোন','নম্বর']);
 async function assistant(db, message) {
-  const m = str(message, 500), low = m.toLowerCase();
-  const orderMatch = m.match(/MBG-\d{8}-[A-F0-9]{4}/i);
-  const mobileMatch = m.match(/01[3-9]\d{8}/);
+  const raw = str(message, 500);
+  const norm = normalizeMsg(raw);
+  const words = norm.split(/\s+/).filter(Boolean);
+  const stems = words.map(stem);
+  const has = (...ws) => ws.some(w => norm.includes(w) || stems.includes(stem(w)));
+  const PHONE = '01641-161446';
+  // অর্ডার ট্র্যাকিং
+  const orderMatch = raw.match(/MBG-\d{8}-[A-F0-9]{4}/i);
+  const mobileMatch = toEnDigits(raw).match(/01[3-9]\d{8}/);
   if (orderMatch) {
     if (!mobileMatch) return 'অর্ডারের অবস্থা জানতে অর্ডার নম্বরের সঙ্গে আপনার মোবাইল নম্বরটাও লিখুন। যেমন: ' + orderMatch[0].toUpperCase() + ' 01XXXXXXXXX';
     const o = await one(db, 'SELECT * FROM orders WHERE order_no=? AND mobile=?', orderMatch[0].toUpperCase(), mobileMatch[0]);
-    if (!o) return 'দুঃখিত, এই অর্ডার নম্বর ও মোবাইল নম্বরে কোনো অর্ডার পাইনি। নম্বর দুটি আবার দেখে লিখুন, অথবা কল করুন ' + SHOP.phone;
+    if (!o) return 'দুঃখিত, এই অর্ডার নম্বর ও মোবাইল নম্বরে কোনো অর্ডার পাইনি। নম্বর দুটি আবার দেখে লিখুন, অথবা কল করুন ' + PHONE;
     const st = { new: 'নতুন অর্ডার পেয়েছি', accepted: 'অর্ডার গ্রহণ করা হয়েছে', confirmed: 'অর্ডার নিশ্চিত হয়েছে', packaging: 'প্যাকেজিং চলছে', out_for_delivery: 'ডেলিভারির জন্য পাঠানো হয়েছে', delivered: 'ডেলিভারি সম্পন্ন হয়েছে', cancelled: 'অর্ডার বাতিল হয়েছে' }[o.status];
     return `আপনার অর্ডার ${o.order_no}: ${st}। মোট বিল ৳${o.total}, পেমেন্টের অবস্থা: ${o.payment_status === 'Paid' ? 'পরিশোধিত' : o.payment_status === 'Pending' ? 'বাকি/যাচাই বাকি' : o.payment_status}।`;
   }
-  if (/অভিযোগ|সমস্যা|ভুল|নষ্ট|দেরি|complaint/.test(low))
-    return 'দুঃখিত, সমস্যার জন্য। নিচের “অভিযোগ” অংশ থেকে অভিযোগ জমা দিন — একটি অভিযোগ নম্বর পাবেন, মালিক নিজে দেখে উত্তর দেবেন। টাকা ফেরত বা অর্ডার বাতিলের সিদ্ধান্ত মালিকই নেবেন। জরুরি হলে কল করুন ' + SHOP.phone;
-  if (/ডেলিভারি|delivery|চার্জ/.test(low)) {
-    const areas = await all(db, 'SELECT * FROM delivery_areas WHERE active=1');
-    return 'ডেলিভারি এলাকা: ' + areas.map(a => `${a.name} (চার্জ ৳${a.charge}${a.min_order ? `, সর্বনিম্ন অর্ডার ৳${a.min_order}` : ''})`).join(', ') + '।';
+  const products = await all(db, 'SELECT p.*,c.name category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.active=1 ORDER BY p.id');
+  const categories = await all(db, 'SELECT * FROM categories WHERE active=1 ORDER BY sort,id');
+  // পণ্য মেলানো: token overlap + stem + substring + ছোট edit distance
+  const queryStems = stems.filter(w => w.length > 1 && !STOP.has(w) && !/^\d+$/.test(w));
+  function matchProducts() {
+    const scored = [];
+    for (const p of products) {
+      const nameWords = normalizeMsg(p.name).split(/\s+/).map(stem).filter(w => w.length > 1 && !/^\d+$/.test(w));
+      const catWords = normalizeMsg(p.category_name || '').split(/\s+/).map(stem).filter(w => w.length > 1);
+      let score = 0;
+      for (const q of queryStems) {
+        for (const nw of nameWords) {
+          if (q === nw) score += 10;
+          else if (nw.includes(q) || q.includes(nw)) score += 6;
+          else if (q.length >= 3 && editDist(q, nw) <= 1) score += 4;
+        }
+        for (const cw of catWords) if (q === cw) score += 3;
+      }
+      if (score > 0) scored.push({ p, score });
+    }
+    return scored.sort((a, b) => b.score - a.score || a.p.id - b.p.id);
   }
-  if (/ফোন|কল|যোগাযোগ|ঠিকানা|কোথায়/.test(low))
-    return `${SHOP.name}, ${SHOP.address}। কল/WhatsApp: ${SHOP.phone}`;
-  if (/পেমেন্ট|বিকাশ|নগদ|রকেট|টাকা/.test(low))
-    return 'পেমেন্ট করা যায়: ক্যাশ অন ডেলিভারি, বিকাশ, নগদ, রকেট ও ডাচ্-বাংলা ব্যাংক। অনলাইনে পাঠালে অর্ডারের সময় ট্রানজ্যাকশন আইডি দিতে হবে, মালিক যাচাই করলে তবেই Paid দেখাবে। কখনো PIN/OTP দেবেন না — আমরা চাই না।';
-  const products = await all(db, 'SELECT * FROM products WHERE active=1');
-  const words = low.split(/[\s,।?]+/).filter(w => w.length > 1);
-  let best = null, bestScore = 0;
-  for (const p of products) {
-    const name = p.name.toLowerCase();
-    let score = 0;
-    for (const w of words) if (name.includes(w)) score += w.length;
-    if (score > bestScore) { bestScore = score; best = p; }
+  const matched = matchProducts();
+  const best = matched.length && matched[0].score >= 6 ? matched[0].p : null;
+
+  // দামাদামি / ছাড় চাওয়া
+  if (has('ছাড়','কমবে','কমানো','কমাবেন','কম রাখ','দামাদামি','bargain') && !has('অফার কি','অফারগুলো')) {
+    const row = await one(db, "SELECT value FROM settings WHERE key='max_discount_percent'").catch(() => null);
+    const limit = Math.min(90, Math.max(0, int(row && row.value, 0)));
+    if (limit > 0 && best) {
+      const price = effPrice(best);
+      let offer = Math.floor(price * (100 - limit) / 100);
+      if (best.cost_price > 0 && offer < best.cost_price) offer = best.cost_price;
+      if (offer < price)
+        return `আপনার জন্য “${best.name}”-এ সর্বোচ্চ ${limit}% পর্যন্ত ছাড়ে ৳${offer} (${best.unit || 'টি'}) পর্যন্ত রাখতে পারি${best.is_sample ? ' (নমুনা দাম)' : ''}। এর বেশি কমানো আমার পক্ষে সম্ভব নয়। অর্ডারের সময় এই দামটি উল্লেখ করুন, অথবা মালিকের সঙ্গে কথা বলুন: কল/WhatsApp ${PHONE}।`;
+    }
+    return `দুঃখিত, দোকানের দাম নির্ধারিত — আমি দাম কমাতে পারি না${best ? `। “${best.name}”-এর দাম ৳${effPrice(best)} (${best.unit || 'টি'})${best.is_sample ? ' (নমুনা দাম)' : ''}` : ''}। বড় অর্ডার হলে মালিকের সঙ্গে সরাসরি কথা বলুন: কল/WhatsApp ${PHONE}। অফারের পণ্য থাকলে সেগুলোতে আগেই ছাড় দেওয়া আছে — “অফার কি কি” লিখলে দেখিয়ে দেব।`;
   }
-  if (best && bestScore >= 2) {
-    const price = (best.offer_price && best.offer_price < best.sale_price) ? best.offer_price : best.sale_price;
-    return `“${best.name}” — দাম ৳${price} (${best.unit})${best.offer_price && best.offer_price < best.sale_price ? `, আগের দাম ৳${best.sale_price}` : ''}। স্টকে আছে ${best.stock} ${best.unit}।${best.is_sample ? ' (নমুনা দাম — আসল দাম শীঘ্রই বসানো হবে)' : ''} অর্ডার করতে পণ্যটি কার্টে যোগ করুন।`;
+  // অভিযোগ
+  if (has('অভিযোগ','সমস্যা','নষ্ট','ভুল পণ্য','দেরি হয়েছে','ফেরত'))
+    return 'দুঃখিত, সমস্যার জন্য। ওয়েবসাইটের “অভিযোগ” অংশে নাম, মোবাইল নম্বর আর সমস্যার বিবরণ লিখে জমা দিন — একটি অভিযোগ নম্বর (CMP-...) পাবেন। অভিযোগ নম্বর + মোবাইল নম্বর দিয়ে পরে উত্তর দেখতে পারবেন। মালিক নিজে দেখে উত্তর দেবেন; টাকা ফেরত বা অর্ডার বাতিলের সিদ্ধান্ত মালিকই নেবেন। জরুরি হলে কল করুন ' + PHONE;
+  // অর্ডার কীভাবে / ট্র্যাকিং নির্দেশনা
+  if (has('অর্ডার করব','অর্ডার করতে','কীভাবে অর্ডার','কিভাবে অর্ডার','কিনব','কিনতে চাই','অর্ডারের অবস্থা','অর্ডার কোথায়'))
+    return 'অর্ডার করা সহজ: ১) পণ্যের কার্ডে “কার্টে যোগ করুন” চাপুন, ২) কার্ট খুলে নাম, মোবাইল নম্বর ও ঠিকানা লিখুন, ৩) পেমেন্ট বেছে “অর্ডার করুন” চাপুন — অর্ডার নম্বর (MBG-...) পাবেন। পরে অর্ডার নম্বর + মোবাইল নম্বর এখানে লিখলেই অবস্থা জানিয়ে দেব। WhatsApp-এও অর্ডার করা যায়: ' + PHONE;
+  // ডেলিভারি
+  if (has('ডেলিভারি','চার্জ','বাসায় পৌঁছ','হোম ডেলিভারি')) {
+    const areas = await all(db, 'SELECT * FROM delivery_areas WHERE active=1 ORDER BY id');
+    if (!areas.length) return 'ডেলিভারির তথ্য এখনো বসানো হয়নি। কল করে জেনে নিন: ' + PHONE;
+    return 'ডেলিভারি এলাকা ও চার্জ: ' + areas.map(a => `${a.name} — ${a.charge > 0 ? 'চার্জ ৳' + a.charge : 'ফ্রী ডেলিভারি'}${a.min_order ? `, সর্বনিম্ন অর্ডার ৳${a.min_order}` : ''}`).join('; ') + '। ডেলিভারি সকাল ৯টা থেকে রাত ৯টা পর্যন্ত, পৌঁছাতে দূরত্ব অনুযায়ী প্রায় ১০–২০ মিনিট লাগে। কল/WhatsApp: ' + PHONE;
   }
-  return 'দুঃখিত, এটা আমি নিশ্চিতভাবে জানি না — ভুল তথ্য দিতে চাই না। পণ্যের নাম লিখলে দাম ও স্টক জানাতে পারব, অর্ডার নম্বর + মোবাইল নম্বর লিখলে অর্ডারের অবস্থা জানাতে পারব। সরাসরি কথা বলতে কল করুন ' + SHOP.phone;
+  // ঠিকানা / ফোন / খোলা
+  if (has('ঠিকানা','কোথায়','অবস্থান','লোকেশন'))
+    return `${SHOP.name}-এর ঠিকানা: মাওনা, আনসার রোড, শ্রীপুর, গাজীপুর (বনবিলাশ গেটের ১০০ গজ পশ্চিমে)। কল/WhatsApp: ${PHONE}`;
+  if (has('ফোন','কল','যোগাযোগ','নম্বর','হোয়াটসঅ্যাপ','whatsapp'))
+    return `${SHOP.name}-এ কল/WhatsApp করুন: ${PHONE}। ঠিকানা: মাওনা, আনসার রোড, শ্রীপুর, গাজীপুর।`;
+  if (has('খোলা','বন্ধ','সময়','কয়টা থেকে','কখন খুল'))
+    return 'দোকান প্রতিদিন সকাল ৯টা থেকে রাত ৯টা পর্যন্ত খোলা থাকে। ডেলিভারিও সকাল ৯টা থেকে রাত ৯টা পর্যন্ত, পৌঁছাতে প্রায় ১০–২০ মিনিট লাগে। কল/WhatsApp: ' + PHONE;
+  // পেমেন্ট
+  if (has('পেমেন্ট','বিকাশ','নগদ','রকেট','ক্যাশ','টাকা দেব','টাকা দিব'))
+    return 'পেমেন্ট করা যায়: ক্যাশ অন ডেলিভারি (পণ্য পেয়ে টাকা), বিকাশ, নগদ, রকেট ও ডাচ্-বাংলা ব্যাংক। অনলাইনে পাঠালে অর্ডারের সময় ট্রানজ্যাকশন আইডি দিতে হবে, মালিক যাচাই করলে তবেই Paid দেখাবে। কখনো PIN/OTP দেবেন না — আমরা চাই না।';
+  // দামের সীমা: ১০০ টাকার নিচে / উপরে / মধ্যে
+  const numMatch = norm.match(/(\d+)\s*টাকা/);
+  if (numMatch && has('নিচে','কমে','ভিতরে','মধ্যে','উপরে','বেশি')) {
+    const limit = int(numMatch[1]);
+    const under = has('নিচে','কমে','ভিতরে','মধ্যে');
+    const list = products.filter(p => under ? effPrice(p) <= limit : effPrice(p) >= limit)
+      .sort((a, b) => effPrice(a) - effPrice(b)).slice(0, 8);
+    if (!list.length) return `দুঃখিত, ৳${limit} টাকার ${under ? 'নিচে' : 'উপরে'} এখন কোনো পণ্য পাইনি। কল করুন ${PHONE}`;
+    return `৳${limit} টাকার ${under ? 'নিচে' : 'উপরে'} পণ্যগুলো:\n` + list.map(p => '• ' + productLine(p)).join('\n') + '\nপছন্দ হলে কার্টে যোগ করুন বা WhatsApp করুন ' + PHONE;
+  }
+  // অফার তালিকা
+  if (has('অফার','ছাড়ের পণ্য','discount')) {
+    const offers = products.filter(p => effPrice(p) < p.sale_price)
+      .sort((a, b) => (b.sale_price - effPrice(b)) - (a.sale_price - effPrice(a))).slice(0, 8);
+    if (!offers.length) return 'এখন কোনো পণ্যে অফার/ছাড় চলছে না। নতুন অফার এলে ওয়েবসাইটে দেখতে পাবেন।';
+    return 'এখনকার অফারগুলো:\n' + offers.map(p => '• ' + productLine(p)).join('\n') + '\nকার্টে যোগ করে অর্ডার করুন।';
+  }
+  // সস্তা পণ্য
+  if (has('সস্তা','সবচেয়ে কম দাম')) {
+    const list = [...products].sort((a, b) => effPrice(a) - effPrice(b)).slice(0, 5);
+    return 'সবচেয়ে কম দামের পণ্যগুলো:\n' + list.map(p => '• ' + productLine(p)).join('\n');
+  }
+  // ক্যাটাগরি তালিকা / ক্যাটাগরির পণ্য
+  const catHit = categories.find(c => {
+    const cw = normalizeMsg(c.name).split(/\s+/).map(stem).filter(w => w.length > 1 && w !== 'ও');
+    return cw.length && cw.every(w => stems.includes(w));
+  });
+  if (has('ক্যাটাগরি') && !catHit)
+    return 'আমাদের ক্যাটাগরিগুলো: ' + categories.map(c => c.name).join(', ') + '। কোনো ক্যাটাগরির নাম লিখলে সেই পণ্যগুলো দেখিয়ে দেব।';
+  if (catHit && (has('কি কি','কী কী','তালিকা','সব','পণ্য','আছে') || queryStems.length <= 3)) {
+    const list = products.filter(p => p.category_id === catHit.id).slice(0, 10);
+    if (list.length && !has('দাম কত') || (list.length && matched.length !== 1))
+      return `“${catHit.name}” ক্যাটাগরির পণ্য:\n` + list.map(p => '• ' + productLine(p)).join('\n') + '\nকার্টে যোগ করে অর্ডার করুন, বা WhatsApp ' + PHONE;
+  }
+  // সব পণ্যের তালিকা
+  if (has('সব পণ্য','পণ্যের তালিকা','কি কি আছে','কী কী আছে','কি আছে')) {
+    if (!products.length) return 'এখন কোনো পণ্য বসানো নেই। কল করুন ' + PHONE;
+    return 'এখন পাওয়া যাচ্ছে:\n' + products.slice(0, 12).map(p => '• ' + productLine(p)).join('\n') +
+      (products.length > 12 ? `\nআরও ${products.length - 12}টি পণ্য ওয়েবসাইটে আছে।` : '');
+  }
+  // নির্দিষ্ট পণ্য: দাম/স্টক/বিবরণ
+  if (best) {
+    const same = matched.filter(x => x.score >= matched[0].score - 4).slice(0, 4).map(x => x.p);
+    if (same.length > 1 && !queryStems.some(q => normalizeMsg(best.name).split(/\s+/).map(stem).includes(q) && q.length > 3))
+      return 'কয়েকটি মিল পেয়েছি:\n' + same.map(p => '• ' + productLine(p)).join('\n') + '\nকোনটি চান, নামটা পুরো লিখুন।';
+    let reply = productLine(best) + '।';
+    if (best.description && !/নমুনা পণ্য/.test(best.description)) reply += ' ' + best.description;
+    if (best.stock <= 0) reply += ' এখন স্টক শেষ — কবে আসবে জানতে কল করুন ' + PHONE + '।';
+    else reply += ' অর্ডার করতে পণ্যটি কার্টে যোগ করুন, বা WhatsApp করুন ' + PHONE + '।';
+    return reply;
+  }
+  if (has('দাম','স্টক','আছে'))
+    return 'দুঃখিত, এই নামে কোনো পণ্য পাইনি — হয়তো এখনো বসানো হয়নি। পণ্যের সঠিক নাম লিখুন, অথবা “কি কি আছে” লিখলে তালিকা দেখিয়ে দেব। কল/WhatsApp: ' + PHONE;
+  return 'দুঃখিত, এটা আমি নিশ্চিতভাবে জানি না — ভুল তথ্য দিতে চাই না। পণ্যের নাম লিখলে দাম ও স্টক, “অফার কি কি” লিখলে অফার, “ডেলিভারি চার্জ” লিখলে ডেলিভারির তথ্য, আর অর্ডার নম্বর + মোবাইল নম্বর লিখলে অর্ডারের অবস্থা জানাতে পারব। সরাসরি কথা বলতে কল করুন ' + PHONE;
 }
 
 
@@ -377,6 +521,7 @@ export default {
             sample_products: (await one(db, 'SELECT COUNT(*) c FROM products WHERE is_sample=1 AND active=1')).c,
             total_products: (await one(db, 'SELECT COUNT(*) c FROM products WHERE active=1')).c,
             pending_payments: (await one(db, "SELECT COUNT(*) c FROM orders WHERE payment_status='Pending' AND payment_method!='COD' AND status!='cancelled'")).c,
+            max_discount_percent: int(((await one(db, "SELECT value FROM settings WHERE key='max_discount_percent'").catch(()=>null))||{}).value, 0),
           });
         }
         if (p === '/api/admin/media' && method === 'POST') {
@@ -526,7 +671,11 @@ export default {
           if (body.announcement !== undefined)
             await run(db, "INSERT INTO settings(key,value) VALUES('announcement',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
               str(body.announcement, 300));
-          await audit(db, admin.username, 'settings_update', 'announcement');
+          if (body.max_discount_percent !== undefined) {
+            const pct = Math.min(90, Math.max(0, int(body.max_discount_percent, 0)));
+            await run(db, "INSERT INTO settings(key,value) VALUES('max_discount_percent',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", String(pct));
+          }
+          await audit(db, admin.username, 'settings_update', Object.keys(body).join(','));
           return json({ ok: true });
         }
         if (p === '/api/admin/backup' && method === 'GET') {
