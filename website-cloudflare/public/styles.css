@@ -9,8 +9,8 @@ button,input,select,textarea{font:inherit}
 .brand{flex:1;min-width:0}
 .brand h1{margin:0;font-size:27px;line-height:1.2}
 .brand p{margin:0;font-size:13px;color:#a7f3d0}
-.cart-btn{position:relative;background:var(--amber);border:0;border-radius:16px;font-size:28px;width:62px;height:58px;cursor:pointer;flex:none}
-.cart-count{position:absolute;top:-7px;right:-7px;background:#fff;color:var(--emerald-dark);border:2px solid var(--amber-dark);min-width:28px;height:28px;border-radius:999px;font-size:15px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
+.cart-btn{position:relative;background:#fff;border:3px solid var(--emerald-deep,#064e3b);border-radius:16px;font-size:34px;width:62px;height:58px;cursor:pointer;flex:none;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.cart-count{position:absolute;top:-9px;right:-9px;background:#ea580c;color:#fff;border:2px solid #fff;font-weight:800;min-width:28px;height:28px;border-radius:999px;font-size:15px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
 .search-row{max-width:1100px;margin:auto;padding:8px 14px 12px}
 .search-row input{width:100%;padding:14px 16px;border:0;border-radius:14px;font-size:17px;outline:none}
 main{max-width:1100px;margin:auto;padding:12px 12px 30px}
