@@ -217,3 +217,8 @@ body.admin-mode .update-bar{bottom:calc(12px + env(safe-area-inset-bottom))}
 .brand h1{font-size:40px!important;line-height:1.25}
 
 .logo-img{height:auto!important;aspect-ratio:640/790}
+
+.brand h1{font-size:44px!important;line-height:1.25;white-space:normal;overflow-wrap:break-word}
+.brand p{font-size:22px!important;line-height:1.35;white-space:normal;overflow-wrap:break-word}
+.header-in{flex-wrap:wrap}
+.search-row input{font-size:24px!important}
