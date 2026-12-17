@@ -208,3 +208,5 @@ body.admin-mode .update-bar{bottom:calc(12px + env(safe-area-inset-bottom))}
 
 .add-btn,.edit-btn,.big-btn{height:auto;min-height:64px;padding:14px 10px;white-space:normal;line-height:1.35}
 .bottom-nav .bnav-item{padding:10px 2px}
+
+.brand h1,.cat-title,.card-section h2,.admin-head h2,.modal h2,.drawer-head h2{font-size:30px!important;line-height:1.3}
