@@ -215,7 +215,7 @@ async function assistant(db, message) {
   const best = matched.length && matched[0].score >= 6 ? matched[0].p : null;
 
   // দামাদামি / ছাড় চাওয়া
-  if (has('ছাড়','কমবে','কমানো','কমাবেন','কম রাখ','দামাদামি','bargain') && !has('অফার কি','অফারগুলো')) {
+  if (has('ছাড়','কমবে','কমানো','কমান','কম দাম','কমাবেন','কম রাখ','দামাদামি','bargain') && !has('অফার কি','অফারগুলো')) {
     const row = await one(db, "SELECT value FROM settings WHERE key='max_discount_percent'").catch(() => null);
     const limit = Math.min(90, Math.max(0, int(row && row.value, 0)));
     if (limit > 0 && best) {
