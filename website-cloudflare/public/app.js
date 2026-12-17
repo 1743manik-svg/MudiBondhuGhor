@@ -11,7 +11,7 @@ const STATUS_BN = { new: 'নতুন অর্ডার', accepted: 'অর্
 
 let shop = null, products = [], cart = JSON.parse(localStorage.getItem('mbg_cart') || '{}');
 let activeCat = 0, searchQ = '', isAdmin = false, adminName = '', bannerId = null, sortMode = 'default';
-const isAdminPage = location.pathname === '/admin' || location.pathname === '/admin/' || location.hash === '#admin';
+const isAdminPage = location.pathname.includes('panel') || location.pathname === '/admin' || location.pathname === '/admin/' || location.hash === '#admin';
 let bannerTitleText = 'ঘরে বসেই বাজার করুন!', bannerSubtitleText = 'মুদি জিনিস ও গ্যাস সিলিন্ডার — ফ্রী হোম ডেলিভারি (আনসার রোড)';
 
 async function api(path, opts = {}) {
@@ -138,7 +138,7 @@ $('#soundBtn').onclick = () => {
   if (!v.muted) v.play().catch(() => {});
   $('#soundBtn').textContent = v.muted ? '🔊' : '🔇';
 };
-$('#bannerEditBtn').onclick = () => { location.href = '/admin'; };
+$('#bannerEditBtn').onclick = () => { location.href = '/panel.html'; };
 function openBannerEditor() {
   openModal(`
     <h2>✏️ ব্যানার বদলান (শুধু অ্যাডমিন)</h2>
