@@ -215,3 +215,5 @@ body.admin-mode .update-bar{bottom:calc(12px + env(safe-area-inset-bottom))}
 
 .logo-img{width:84px;height:84px;border-radius:18px;object-fit:cover;flex:none;border:3px solid #fff}
 .brand h1{font-size:40px!important;line-height:1.25}
+
+.logo-img{height:auto!important;aspect-ratio:640/790}
