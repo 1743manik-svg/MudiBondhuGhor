@@ -303,8 +303,9 @@ function sortedProducts(list) {
 }
 function renderProducts() {
   const box = $('#products');
-  $('#emptyMsg').hidden = products.length > 0;
-  if (!products.length) { box.innerHTML = ''; return; }
+  $('#emptyMsg').hidden = products.length > 0 || isAdmin;
+  const emptySlot = isAdmin ? `<div class="pcard add-slot" id="addSlot" role="button" aria-label="নতুন পণ্য যোগ করুন"><div class="add-slot-plus">＋</div><div class="add-slot-text">নতুন পণ্য<br>যোগ করুন</div></div>` : '';
+  if (!products.length) { box.innerHTML = emptySlot ? `<div class="grid">${emptySlot}</div>` : ''; const sl=$('#addSlot'); if(sl) sl.onclick=()=>openProductEditor(null); return; }
   if (activeCat || searchQ || sortMode !== 'default') {
     products = sortedProducts(products);
     box.innerHTML = `<div class="grid">${products.map(productCard).join('')}</div>`;
@@ -318,6 +319,7 @@ function renderProducts() {
       return rest.length ? `<h2 class="cat-title">🛍️ অন্যান্য</h2><div class="grid">${rest.map(productCard).join('')}</div>` : '';
     })();
   }
+  if (emptySlot) { const g=document.createElement('div'); g.className='grid'; g.innerHTML=emptySlot; box.appendChild(g); const sl=$('#addSlot'); if(sl) sl.onclick=()=>openProductEditor(null); }
   box.querySelectorAll('[data-edit]').forEach(el => el.onclick = async e => { e.stopPropagation(); try { const r = await api('/api/admin/products/' + el.dataset.edit); openProductEditor(r.item); } catch(err){ toast(err.message); } });
   box.querySelectorAll('[data-add]').forEach(el => el.onclick = e => { e.stopPropagation(); addToCart(+el.dataset.add); });
   box.querySelectorAll('.pcard').forEach(el => el.onclick = () =>
@@ -878,7 +880,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v9';
+const APP_VERSION = 'v10';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
