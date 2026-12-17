@@ -8,7 +8,7 @@ workers_dev = true
 [assets]
 directory = "./public"
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/admin", "/admin/"]
 
 # D1 ডেটাবেস (ফ্রী)। নিচের database_id বদলে নিজের D1-এর আসল ID বসাতে হবে:
 #   wrangler d1 create mudi-bondhu-ghar

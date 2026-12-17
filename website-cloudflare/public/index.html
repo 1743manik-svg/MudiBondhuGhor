@@ -31,15 +31,15 @@
       <h1>মুদি বন্ধু ঘর</h1>
       <p>মুদি জিনিস ও গ্যাস সিলিন্ডার — ঘরে বসেই বাজার</p>
     </div>
-    <button class="cart-btn" id="cartBtn" aria-label="কার্ট">🧺<span class="cart-count" id="cartCount">০</span></button>
+    <button class="cart-btn shop-only" id="cartBtn" aria-label="কার্ট">🧺<span class="cart-count" id="cartCount">০</span></button>
   </div>
-  <div class="search-row">
+  <div class="search-row shop-only">
     <input id="searchInput" type="search" placeholder="🔍 পণ্য খুঁজুন… যেমন: চাল, তেল, ডিম">
   </div>
 </header>
 <main>
-  <div class="announce" id="announce"></div>
-  <section class="banner" id="banner">
+  <div class="announce shop-only" id="announce"></div>
+  <section class="banner shop-only" id="banner">
     <video id="bannerVideo" playsinline loop muted preload="auto" hidden></video>
     <img id="bannerImg" alt="" hidden>
     <button class="banner-edit" id="bannerEditBtn" hidden aria-label="ব্যানার বদলান" title="ব্যানার বদলান">⚙️</button>
@@ -47,17 +47,25 @@
       <button id="playPauseBtn" class="banner-ctl" aria-label="ভিডিও থামান / চালান">⏸</button>
       <button id="soundBtn" class="banner-ctl" aria-label="সাউন্ড চালু / বন্ধ করুন">🔊</button>
     </div>
-    <input type="file" id="bannerFile" accept="video/*,image/*" class="file-input-hidden">
   </section>
-  <div class="ticker" aria-label="দোকানের বিজ্ঞাপন">
+  <div class="ticker shop-only" aria-label="দোকানের বিজ্ঞাপন">
     <div class="ticker-track" id="tickerTrack"><span class="ticker-text">✅ আনসার রোডে ফ্রী হোম ডেলিভারি &nbsp;•&nbsp; 📞 কল/WhatsApp: 01641-161446 &nbsp;•&nbsp; 💵 ক্যাশ অন ডেলিভারি</span></div>
   </div>
-  <div class="banner-msg" id="bannerMsg" hidden></div>
-  <nav class="pills" id="categoryPills"></nav>
-  <section id="products"></section>
-  <p class="empty" id="emptyMsg" hidden>কোনো পণ্য পাওয়া যায়নি। অন্য নামে খুঁজে দেখুন, অথবা কল করুন 01641-161446।</p>
+  <div class="banner-msg shop-only" id="bannerMsg" hidden></div>
+  <nav class="pills shop-only" id="categoryPills"></nav>
+  <div class="sort-row shop-only">
+    <label for="sortSelect">সাজান:</label>
+    <select id="sortSelect">
+      <option value="default">সাধারণ</option>
+      <option value="price-asc">দাম: কম থেকে বেশি</option>
+      <option value="price-desc">দাম: বেশি থেকে কম</option>
+      <option value="discount">ছাড়: বেশি থেকে কম</option>
+    </select>
+  </div>
+  <section id="products" class="shop-only"></section>
+  <p class="empty shop-only" id="emptyMsg" hidden>কোনো পণ্য পাওয়া যায়নি। অন্য নামে খুঁজে দেখুন, অথবা কল করুন 01641-161446।</p>
 
-  <section class="card-section">
+  <section class="card-section shop-only">
     <h2>📦 অর্ডার ট্র্যাক করুন</h2>
     <div class="form-grid">
       <input id="trackOrderNo" placeholder="অর্ডার নম্বর (যেমন MBG-…)">
@@ -67,7 +75,7 @@
     <div id="trackResult"></div>
   </section>
 
-  <section class="card-section">
+  <section class="card-section shop-only">
     <h2>🤖 মুদি বন্ধু সহকারী</h2>
     <p class="hint">পণ্যের দাম/স্টক বা ডেলিভারি সম্পর্কে জিজ্ঞেস করুন।</p>
     <div class="form-grid"><input id="assistantInput" placeholder="যেমন: সয়াবিন তেলের দাম কত?"></div>
@@ -75,7 +83,7 @@
     <div id="assistantResult"></div>
   </section>
 
-  <section class="card-section">
+  <section class="card-section shop-only">
     <h2>📝 অভিযোগ / মতামত</h2>
     <div class="form-grid">
       <input id="cmpName" placeholder="আপনার নাম *">
@@ -100,7 +108,7 @@
     <div id="cmpTrackResult"></div>
   </section>
 
-  <section class="shop-info card-section">
+  <section class="shop-info card-section shop-only">
     <h2>🏪 দোকানের তথ্য</h2>
     <p><strong>মুদি বন্ধু ঘর</strong></p>
     <p>📍 মাওনা, আনসার রোড, শ্রীপুর, গাজীপুর</p>
@@ -117,7 +125,7 @@
     </div>
   </section>
 
-  <section class="card-section">
+  <section class="card-section shop-only">
     <h2>❓ সাধারণ প্রশ্ন</h2>
     <p><strong>আনসার রোডে কোন দোকান হোম ডেলিভারিতে মুদি পণ্য দেয়?</strong><br>মুদি বন্ধু ঘর — মাওনা, আনসার রোড, শ্রীপুর, গাজীপুর। আনসার রোড এলাকায় ফ্রী হোম ডেলিভারি। অর্ডার: 01641-161446 (কল/WhatsApp)।</p>
     <p><strong>গ্যাস সিলিন্ডারও কি হোম ডেলিভারি হয়?</strong><br>হ্যাঁ, গ্যাস সিলিন্ডারসহ সব মুদি ও নিত্যপ্রয়োজনীয় জিনিস হোম ডেলিভারি দেওয়া হয়।</p>
@@ -127,9 +135,11 @@
 </main>
 <footer>
   <p>মুদি বন্ধু ঘর • মাওনা, আনসার রোড, শ্রীপুর, গাজীপুর • 01641-161446</p>
-  <button class="owner-link" id="ownerBtn">🔐 মালিকের লগইন (অ্যাডমিন)</button>
+  <a class="owner-link" id="ownerBtn" href="/admin">🔐 মালিকের লগইন (অ্যাডমিন)</a>
 </footer>
 
+<input type="file" id="bannerFile" accept="video/*,image/*" class="file-input-hidden">
+<a class="admin-float" id="adminFloatBtn" href="/admin" hidden>👑 মালিকের প্যানেল</a>
 <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
 <aside class="drawer" id="cartDrawer" hidden>
   <div class="drawer-head"><h2>🧺 আপনার কার্ট</h2><button class="close-btn" id="cartClose">✕</button></div>

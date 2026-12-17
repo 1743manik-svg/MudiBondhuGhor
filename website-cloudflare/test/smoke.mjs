@@ -31,7 +31,7 @@ const DB = {
     } catch (e) { sqlite.exec('ROLLBACK'); throw e; }
   },
 };
-const env = { DB, ASSETS: { fetch: async () => new Response('<html>front</html>') } };
+const env = { DB, ASSETS: { fetch: async req => new Response('<html>front:' + new URL(req.url).pathname + '</html>') } };
 
 let passed = 0, failed = 0;
 const check = (name, cond, extra = '') => {
@@ -63,6 +63,11 @@ check('search তেল = 2', r.data.products.length === 2);
 r = await call('POST', '/api/cart/quote', { items: [{ product_id: 1, qty: 2 }, { product_id: 5, qty: 1 }] });
 check('quote totals 955/10/0/945', r.data.subtotal === 955 && r.data.discount === 10 && r.data.delivery_charge === 0 && r.data.total === 945, JSON.stringify(r.data));
 check('quote no cost_price', !JSON.stringify(r.data).includes('cost_price'));
+
+r = await call('GET', '/admin');
+check('/admin serves index (separate admin page)', r.status === 200 && String(r.data).includes('/index.html'), String(r.data));
+r = await call('GET', '/api/admin/dashboard');
+check('admin data blocked without login (public)', r.status === 401);
 
 console.log('— order —');
 r = await call('POST', '/api/orders', { name: 'পরীক্ষা', mobile: '01712345678', address: 'আনসার রোড', payment_method: 'bKash', txn_id: 'TXN123', items: [{ product_id: 1, qty: 2 }] });

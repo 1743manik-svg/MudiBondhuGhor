@@ -10,7 +10,8 @@ const CAT_ICON = { 'চাল ও আটা': '🍚', 'ডাল ও মসল�
 const STATUS_BN = { new: 'নতুন অর্ডার', accepted: 'অর্ডার গ্রহণ করা হয়েছে', confirmed: 'অর্ডার নিশ্চিত হয়েছে', packaging: 'প্যাকেজিং চলছে', out_for_delivery: 'ডেলিভারির জন্য পাঠানো হয়েছে', delivered: 'ডেলিভারি সম্পন্ন হয়েছে', cancelled: 'বাতিল হয়েছে' };
 
 let shop = null, products = [], cart = JSON.parse(localStorage.getItem('mbg_cart') || '{}');
-let activeCat = 0, searchQ = '', isAdmin = false, adminName = '', bannerId = null;
+let activeCat = 0, searchQ = '', isAdmin = false, adminName = '', bannerId = null, sortMode = 'default';
+const isAdminPage = location.pathname === '/admin' || location.pathname === '/admin/' || location.hash === '#admin';
 let bannerTitleText = 'ঘরে বসেই বাজার করুন!', bannerSubtitleText = 'মুদি জিনিস ও গ্যাস সিলিন্ডার — ফ্রী হোম ডেলিভারি (আনসার রোড)';
 
 async function api(path, opts = {}) {
@@ -137,10 +138,7 @@ $('#soundBtn').onclick = () => {
   if (!v.muted) v.play().catch(() => {});
   $('#soundBtn').textContent = v.muted ? '🔊' : '🔇';
 };
-$('#bannerEditBtn').onclick = () => {
-  if (!isAdmin) return openAdminLogin();
-  openBannerEditor();
-};
+$('#bannerEditBtn').onclick = () => { location.href = '/admin'; };
 function openBannerEditor() {
   openModal(`
     <h2>✏️ ব্যানার বদলান (শুধু অ্যাডমিন)</h2>
@@ -182,6 +180,7 @@ $('#bannerFile').onchange = async e => {
       url = await uploadMedia(file, file.type, pct => {
         msg.textContent = `⏳ ভিডিও আপলোড হচ্ছে… ${bn(pct)}% — পেজ বন্ধ করবেন না`;
         msg.hidden = false;
+        if (isAdminPage) toast(`⏳ ভিডিও আপলোড হচ্ছে… ${bn(pct)}% — পেজ বন্ধ করবেন না`, 8000);
       });
     } else {
       let dataUrl = await compressImage(file, 1200, 0.8);
@@ -286,17 +285,26 @@ function productCard(p) {
       ${p.description ? `<div class="pdesc">${esc(p.description)}</div>` : ''}
       <div class="punit">${esc(p.unit || '')}</div>
       ${priceHtml(p)}
-      <div class="pstock${p.stock <= 0 ? ' out' : ''}">${p.stock > 0 ? `স্টকে আছে: ${bn(p.stock)} ${esc(p.unit || '')}` : 'স্টক শেষ'}</div>
+      <div class="pstock${p.stock <= 0 ? ' out' : (p.stock <= 5 ? ' low' : '')}">${p.stock > 0 ? (p.stock <= 5 ? `⚠️ স্টক কম: মাত্র ${bn(p.stock)} ${esc(p.unit || '')}` : `✅ স্টক আছে (${bn(p.stock)} ${esc(p.unit || '')})`) : 'স্টক শেষ'}</div>
       <button class="add-btn" data-add="${p.id}" ${p.stock <= 0 ? 'disabled' : ''}>🧺 কার্টে যোগ করুন</button>
-      ${isAdmin ? `<button class="edit-btn" data-edit="${p.id}">✏️ Edit (শুধু অ্যাডমিন)</button>` : ''}
     </div>
   </div>`;
+}
+function sortedProducts(list) {
+  const price = p => (p.offer_price && p.offer_price < p.sale_price) ? p.offer_price : p.sale_price;
+  const disc = p => (p.offer_price && p.offer_price < p.sale_price) ? (1 - p.offer_price / p.sale_price) : 0;
+  const arr = [...list];
+  if (sortMode === 'price-asc') arr.sort((a, b) => price(a) - price(b));
+  else if (sortMode === 'price-desc') arr.sort((a, b) => price(b) - price(a));
+  else if (sortMode === 'discount') arr.sort((a, b) => disc(b) - disc(a));
+  return arr;
 }
 function renderProducts() {
   const box = $('#products');
   $('#emptyMsg').hidden = products.length > 0;
   if (!products.length) { box.innerHTML = ''; return; }
-  if (activeCat || searchQ) {
+  if (activeCat || searchQ || sortMode !== 'default') {
+    products = sortedProducts(products);
     box.innerHTML = `<div class="grid">${products.map(productCard).join('')}</div>`;
   } else {
     box.innerHTML = (shop.categories || []).map(c => {
@@ -308,12 +316,12 @@ function renderProducts() {
       return rest.length ? `<h2 class="cat-title">🛍️ অন্যান্য</h2><div class="grid">${rest.map(productCard).join('')}</div>` : '';
     })();
   }
-  box.querySelectorAll('[data-add]').forEach(el => el.onclick = () => addToCart(+el.dataset.add));
-  box.querySelectorAll('[data-edit]').forEach(el => el.onclick = () => {
-    if (!isAdmin) return openAdminLogin();
-    openProductEditor(products.find(p => p.id === +el.dataset.edit));
-  });
+  box.querySelectorAll('[data-add]').forEach(el => el.onclick = e => { e.stopPropagation(); addToCart(+el.dataset.add); });
+  box.querySelectorAll('.pcard').forEach(el => el.onclick = () =>
+    openProductDetail(products.find(p => p.id === +el.dataset.pid)));
 }
+const sortSel = $('#sortSelect');
+if (sortSel) sortSel.onchange = () => { sortMode = sortSel.value; renderProducts(); };
 let searchTimer;
 $('#searchInput').oninput = e => {
   clearTimeout(searchTimer);
@@ -325,10 +333,43 @@ function saveCart() { localStorage.setItem('mbg_cart', JSON.stringify(cart)); up
 function updateCartCount() {
   $('#cartCount').textContent = bn(Object.values(cart).reduce((a, b) => a + b, 0));
 }
-function addToCart(id) {
-  cart[id] = (cart[id] || 0) + 1; saveCart();
+function addToCart(id, qty = 1) {
+  cart[id] = (cart[id] || 0) + qty; saveCart();
   const p = products.find(x => x.id === id);
-  toast(`🧺 কার্টে যোগ হয়েছে: ${p ? p.name : ''}`);
+  toast(`🧺 কার্টে যোগ হয়েছে: ${p ? p.name : ''}${qty > 1 ? ' × ' + bn(qty) : ''}`);
+}
+function openProductDetail(p) {
+  if (!p) return;
+  const offer = p.offer_price && p.offer_price < p.sale_price;
+  const pct = offer ? Math.round((1 - p.offer_price / p.sale_price) * 100) : 0;
+  let qty = 1;
+  const waText = encodeURIComponent(`আসসালামু আলাইকুম, আমি “${p.name}” অর্ডার করতে চাই। দাম: ${tk(offer ? p.offer_price : p.sale_price)}`);
+  openModal(`
+    <div class="detail-photo">
+      ${offer ? `<span class="offer-badge">${bn(pct)}% ছাড়</span>` : ''}
+      ${p.is_sample ? '<span class="sample-tag">নমুনা দাম</span>' : ''}
+      ${p.image_url ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}">` : (CAT_ICON[p.category_name] || '🛍️')}
+    </div>
+    <h2>${esc(p.name)}</h2>
+    ${p.description ? `<p>${esc(p.description)}</p>` : ''}
+    <div class="detail-price">দাম: <b>${tk(offer ? p.offer_price : p.sale_price)}</b>${offer ? ` <s>${tk(p.sale_price)}</s>` : ''} <small>/ ${esc(p.unit || 'টি')}</small></div>
+    <div class="detail-meta">
+      <div>📦 ${p.stock > 0 ? `স্টক আছে: ${bn(p.stock)} ${esc(p.unit || '')}` : 'স্টক শেষ'}</div>
+      <div>🚚 আনসার রোড এলাকায় ফ্রী হোম ডেলিভারি</div>
+      <div>💵 ক্যাশ অন ডেলিভারি</div>
+    </div>
+    <div class="qty-row"><span><b>পরিমাণ:</b></span>
+      <div class="qty-ctl"><button id="dtDec" aria-label="কমান">−</button><span class="qty-num" id="dtQty">১</span><button id="dtInc" aria-label="বাড়ান">+</button></div>
+    </div>
+    <div class="row-btns">
+      <button class="big-btn green" id="dtAdd" ${p.stock <= 0 ? 'disabled' : ''}>🧺 কার্টে যোগ করুন</button>
+      <a class="big-btn wa" href="https://wa.me/8801641161446?text=${waText}" target="_blank" rel="noopener">WhatsApp-এ অর্ডার করুন</a>
+      <button class="big-btn" id="dtClose" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
+    </div>`);
+  $('#dtClose').onclick = closeModal;
+  $('#dtInc').onclick = () => { qty = Math.min(qty + 1, Math.max(1, p.stock || 1)); $('#dtQty').textContent = bn(qty); };
+  $('#dtDec').onclick = () => { qty = Math.max(1, qty - 1); $('#dtQty').textContent = bn(qty); };
+  $('#dtAdd').onclick = () => { addToCart(p.id, qty); closeModal(); openCart(); };
 }
 function openCart() { $('#cartDrawer').hidden = false; $('#drawerBackdrop').hidden = false; renderCart(); }
 function closeCart() { $('#cartDrawer').hidden = true; $('#drawerBackdrop').hidden = true; }
@@ -453,19 +494,26 @@ async function refreshAdminStatus() {
   try {
     const s = await api('/api/admin/status');
     isAdmin = !!s.logged_in; adminName = s.username || '';
-    $('#bannerEditBtn').hidden = !isAdmin;
+    $('#bannerEditBtn').hidden = true;   // ব্যানার বদলানো শুধু মালিকের প্যানেল থেকে
+    const fb = $('#adminFloatBtn'); if (fb) fb.hidden = !(isAdmin && !isAdminPage);
     return s;
   } catch (e) { return { setup_needed: false, logged_in: false }; }
 }
-$('#ownerBtn').onclick = async () => {
-  const s = await refreshAdminStatus();
-  if (s.logged_in) { showAdminPanel(); document.querySelector('#adminPanel').scrollIntoView({ behavior: 'smooth' }); }
-  else openAdminLogin(s);
-};
+/* footer-এর মালিকের লগইন সরাসরি /admin পেজে যায় */
+function adminLoginHost(html) {
+  if (isAdminPage) {
+    const panel = $('#adminPanel'); panel.hidden = false;
+    panel.innerHTML = `<div class="admin-head"><h2>👑 মালিকের প্যানেল — মুদি বন্ধু ঘর</h2>
+      <p>শুধু মালিকের জন্য। পাসওয়ার্ড দিয়ে ঢুকুন।</p>
+      <a class="back-shop" href="/">🏪 দোকানে ফিরে যান</a></div>
+      <div class="admin-login-box">${html}</div>`;
+  } else openModal(html);
+}
+function closeAdminLogin() { if (!isAdminPage) closeModal(); }
 async function openAdminLogin(known) {
   const s = known || await refreshAdminStatus();
   if (s.setup_needed) {
-    openModal(`
+    adminLoginHost(`
       <h2>🔐 অ্যাডমিন তৈরি করুন</h2>
       <p class="hint">প্রথমবার নিজের ইউজারনেম ও গোপন পাসওয়ার্ড বানান। এরপর আর কেউ অ্যাডমিন বানাতে পারবে না। পাসওয়ার্ড কারো সঙ্গে ভাগ করবেন না।</p>
       <div class="form-grid">
@@ -476,18 +524,18 @@ async function openAdminLogin(known) {
         <button class="big-btn green" id="admSetupBtn">অ্যাডমিন তৈরি করুন</button>
         <button class="big-btn" id="admCancel" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
       </div><div id="admMsg"></div>`);
-    $('#admCancel').onclick = closeModal;
+    $('#admCancel').onclick = () => { if (isAdminPage) location.href = '/'; else closeModal(); };
     $('#admSetupBtn').onclick = async () => {
       try {
         await api('/api/admin/setup', { method: 'POST', body: JSON.stringify({ username: $('#admUser').value, password: $('#admPass').value }) });
         await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ username: $('#admUser').value, password: $('#admPass').value }) });
-        await refreshAdminStatus(); closeModal(); renderProducts();
+        await refreshAdminStatus(); closeAdminLogin(); renderProducts();
         toast('✅ অ্যাডমিন তৈরি ও লগইন হয়েছে');
         showAdminPanel();
       } catch (e) { showResult($('#admMsg'), esc(e.message), true); }
     };
   } else {
-    openModal(`
+    adminLoginHost(`
       <h2>🔐 মালিকের লগইন</h2>
       <div class="form-grid">
         <input id="admUser" value="admin" placeholder="ইউজারনেম">
@@ -497,11 +545,11 @@ async function openAdminLogin(known) {
         <button class="big-btn green" id="admLoginBtn">লগইন করুন</button>
         <button class="big-btn" id="admCancel" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
       </div><div id="admMsg"></div>`);
-    $('#admCancel').onclick = closeModal;
+    $('#admCancel').onclick = () => { if (isAdminPage) location.href = '/'; else closeModal(); };
     $('#admLoginBtn').onclick = async () => {
       try {
         await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ username: $('#admUser').value, password: $('#admPass').value }) });
-        await refreshAdminStatus(); closeModal(); renderProducts();
+        await refreshAdminStatus(); closeAdminLogin(); renderProducts();
         toast('✅ লগইন হয়েছে');
         showAdminPanel();
       } catch (e) { showResult($('#admMsg'), esc(e.message), true); }
@@ -510,7 +558,7 @@ async function openAdminLogin(known) {
 }
 async function showAdminPanel() {
   const panel = $('#adminPanel'); panel.hidden = false;
-  panel.innerHTML = '<h2>👑 মালিকের প্যানেল</h2><p>লোড হচ্ছে…</p>';
+  panel.innerHTML = '<div class="admin-head"><h2>👑 মালিকের প্যানেল — মুদি বন্ধু ঘর</h2><p>লোড হচ্ছে…</p></div>';
   try {
     const d = await api('/api/admin/dashboard');
     const advice = [];
@@ -521,7 +569,9 @@ async function showAdminPanel() {
     if ((d.low_stock || []).length) advice.push(`📉 স্টক কম: ${d.low_stock.map(p => `${esc(p.name)} (${bn(p.stock)} ${esc(p.unit)})`).join(', ')}`);
     if (!advice.length) advice.push('✅ সব ঠিক আছে। নতুন পণ্যের ছবি ও অফার দিলে বিক্রি বাড়তে পারে।');
     panel.innerHTML = `
-      <h2>👑 মালিকের প্যানেল <small>(${esc(adminName)})</small></h2>
+      <div class="admin-head"><h2>👑 মালিকের প্যানেল — মুদি বন্ধু ঘর</h2>
+      <p>লগইন: ${esc(adminName)} • পণ্য, দাম, ছবি, স্টক, অফার — সব এখান থেকে বদলান। কাস্টমার এই পেজের তথ্য দেখতে পায় না।</p>
+      <a class="back-shop" href="/">🏪 দোকান দেখুন</a></div>
       <div class="stat-grid">
         <div class="stat"><b>${bn(d.today_orders)}</b>আজকের অর্ডার</div>
         <div class="stat"><b>${tk(d.today_sales)}</b>আজকের বিক্রি</div>
@@ -542,11 +592,13 @@ async function showAdminPanel() {
       </div>
       <button class="small-btn" id="annSave">ঘোষণা সেভ করুন</button>
       <button class="small-btn amber" id="addProductBtn">➕ নতুন পণ্য যোগ করুন (ছবিসহ)</button>
+      <button class="small-btn" id="bannerEditAdminBtn">🎬 ব্যানার ভিডিও/ছবি বদলান</button>
       <button class="small-btn ghost" id="logoutBtn">লগআউট</button>
       <div class="admin-tabs">
         <button data-tab="orders" class="active">📦 অর্ডার</button>
         <button data-tab="complaints">📝 অভিযোগ</button>
         <button data-tab="products">🛍️ পণ্য</button>
+        <button data-tab="settings">⚙️ সেটিংস</button>
       </div>
       <div id="adminTabBody"></div>`;
     $('#annSave').onclick = async () => {
@@ -557,10 +609,13 @@ async function showAdminPanel() {
       } catch (e) { toast(e.message); }
     };
     $('#addProductBtn').onclick = () => openProductEditor(null);
+    $('#bannerEditAdminBtn').onclick = () => openBannerEditor();
     $('#logoutBtn').onclick = async () => {
       await api('/api/admin/logout', { method: 'POST', body: '{}' }).catch(() => {});
-      isAdmin = false; panel.hidden = true; $('#bannerEditBtn').hidden = true; renderProducts();
-      toast('লগআউট হয়েছে');
+      isAdmin = false; panel.hidden = true; $('#bannerEditBtn').hidden = true;
+      const fb = $('#adminFloatBtn'); if (fb) fb.hidden = true;
+      renderProducts(); toast('লগআউট হয়েছে');
+      if (isAdminPage) location.href = '/';
     };
     panel.querySelectorAll('[data-tab]').forEach(el => el.onclick = () => {
       panel.querySelectorAll('[data-tab]').forEach(x => x.classList.remove('active'));
@@ -569,7 +624,7 @@ async function showAdminPanel() {
     });
     adminTab('orders');
   } catch (e) {
-    panel.innerHTML = `<h2>👑 মালিকের প্যানেল</h2><div class="result err">${esc(e.message)}</div>`;
+    panel.innerHTML = `<div class="admin-head"><h2>👑 মালিকের প্যানেল — মুদি বন্ধু ঘর</h2></div><div class="result err">${esc(e.message)}</div>`;
   }
 }
 async function adminTab(tab) {
@@ -641,6 +696,24 @@ async function adminTab(tab) {
         </div>`).join('') || '<p>কোনো পণ্য নেই।</p>';
       body.querySelectorAll('[data-pedit]').forEach(el => el.onclick = () =>
         openProductEditor(r.items.find(p => p.id === +el.dataset.pedit)));
+    } else if (tab === 'settings') {
+      body.innerHTML = `
+        <div class="admin-item"><b>🎬 ব্যানার</b><br>দোকানের ওপরের ভিডিও/ছবি আর নিচের স্লাইড লেখা বদলান।
+          <div><button class="small-btn amber" id="setBannerBtn">ব্যানার বদলান</button></div></div>
+        <div class="admin-item"><b>💾 ব্যাকআপ</b><br>পণ্য, অর্ডারসহ সব তথ্যের কপি ডাউনলোড করে রাখুন।
+          <div><button class="small-btn" id="setBackupBtn">ব্যাকআপ ডাউনলোড করুন</button></div></div>
+        <div class="admin-item"><b>🏪 দোকান</b><br>কাস্টমার যেভাবে দেখে সেভাবে দোকান খুলুন।
+          <div><a class="small-btn ghost" href="/" style="display:inline-block;text-decoration:none">দোকান দেখুন</a></div></div>`;
+      $('#setBannerBtn').onclick = () => openBannerEditor();
+      $('#setBackupBtn').onclick = async () => {
+        try {
+          const data = await api('/api/admin/backup');
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+          a.download = 'mudi-bondhu-ghar-backup.json'; a.click();
+          URL.revokeObjectURL(a.href); toast('✅ ব্যাকআপ ডাউনলোড হয়েছে');
+        } catch (e) { toast(e.message); }
+      };
     }
   } catch (e) { body.innerHTML = `<div class="result err">${esc(e.message)}</div>`; }
 }
@@ -764,10 +837,14 @@ async function openProductEditor(p) {
       const si = $('#searchInput'); if (si) si.value = '';
       renderPills();
       await loadProducts();
-      if (!$('#adminPanel').hidden) showAdminPanel();
+      if (isAdminPage) {
+        await showAdminPanel();
+        const pt = document.querySelector('[data-tab="products"]');
+        if (pt) pt.click();
+      } else if (!$('#adminPanel').hidden) showAdminPanel();
       if (saved.active) {
         toast(`✅ সেভ হয়েছে: ${saved.name || name}`, 6000);
-        const card = document.getElementById('pcard-' + saved.id);
+        const card = isAdminPage ? null : document.getElementById('pcard-' + saved.id);
         if (card) {
           card.scrollIntoView({ behavior: 'smooth', block: 'center' });
           const oldOutline = card.style.outline, oldShadow = card.style.boxShadow;
@@ -818,12 +895,21 @@ if ('serviceWorker' in navigator) {
 /* ---------- শুরু ---------- */
 (async () => {
   updateCartCount();
+  if (isAdminPage) {
+    document.body.classList.add('admin-mode');
+    document.title = 'মালিকের প্যানেল — মুদি বন্ধু ঘর';
+  }
   try {
     await loadShop();
-    await refreshAdminStatus();
-    await loadProducts();
-    if (isAdmin) showAdminPanel();
+    const s = await refreshAdminStatus();
+    if (isAdminPage) {
+      if (isAdmin) showAdminPanel(); else openAdminLogin(s);
+    } else {
+      await loadProducts();
+    }
   } catch (e) {
-    $('#products').innerHTML = `<div class="result err">ওয়েবসাইট লোড হতে সমস্যা হচ্ছে। ইন্টারনেট দেখে আবার চেষ্টা করুন, অথবা কল করুন 01641-161446।</div>`;
+    const errHtml = `<div class="result err">ওয়েবসাইট লোড হতে সমস্যা হচ্ছে। ইন্টারনেট দেখে আবার চেষ্টা করুন, অথবা কল করুন 01641-161446।</div>`;
+    if (isAdminPage) { const panel = $('#adminPanel'); panel.hidden = false; panel.innerHTML = errHtml; }
+    else $('#products').innerHTML = errHtml;
   }
 })();

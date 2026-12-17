@@ -123,3 +123,35 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .big-btn[disabled]{opacity:.6}
 
 .big-btn.install{background:var(--amber);color:#451a03}
+
+/* Daraz-ধাঁচের পণ্য কার্ড (নিজস্ব ডিজাইন, সবুজ-সাদা) */
+.pphoto{aspect-ratio:1/1;font-size:72px;cursor:pointer}
+.pcard{cursor:pointer}
+.pcard:active{transform:scale(.99)}
+.pname{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.7em}
+.pdesc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pprice b{font-size:21px}
+.pstock.low{color:#b45309;font-weight:700}
+.sort-row{display:flex;align-items:center;gap:10px;padding:4px 2px 2px}
+.sort-row label{font-weight:700;color:var(--emerald-dark)}
+.sort-row select{flex:1;padding:12px;border:2px solid var(--line);border-radius:13px;background:#fff;font-size:16px;min-height:52px}
+.detail-photo{position:relative;aspect-ratio:1/1;background:linear-gradient(135deg,#ecfdf5,#fef3c7);border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:110px;overflow:hidden;margin-bottom:14px}
+.detail-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.detail-price{font-size:17px;margin:6px 0}
+.detail-price b{color:var(--emerald-dark);font-size:28px}
+.detail-price s{color:var(--mut)}
+.detail-meta{background:#f0fdf4;border:1px solid var(--line);border-radius:13px;padding:12px 15px;margin:12px 0}
+.qty-row{display:flex;align-items:center;gap:14px;margin:14px 0}
+.qty-row .qty-ctl button{width:54px;height:54px;font-size:26px}
+.qty-row .qty-num{font-size:22px;font-weight:700;min-width:36px;text-align:center}
+.admin-float{position:fixed;right:14px;bottom:18px;z-index:55;background:var(--amber);color:#451a03;font-weight:700;text-decoration:none;border-radius:999px;padding:15px 22px;box-shadow:0 6px 18px rgba(0,0,0,.3);font-size:16px}
+.owner-link{display:inline-block;text-decoration:none}
+/* আলাদা মালিকের প্যানেল পেজ (/admin): দোকানের অংশ লুকানো */
+body.admin-mode .shop-only{display:none!important}
+body.admin-mode footer .owner-link{display:none}
+.admin{border:3px solid var(--amber)}
+.admin-head{background:linear-gradient(135deg,var(--emerald-deep),var(--emerald));color:#fff;border-radius:15px;padding:16px;margin:-4px -4px 14px}
+.admin-head h2{color:#fff!important;margin:0 0 4px!important}
+.admin-head p{margin:0;color:#a7f3d0;font-size:14px}
+.admin-head .back-shop{display:inline-block;margin-top:12px;background:#fff;color:var(--emerald-dark);font-weight:700;text-decoration:none;border-radius:12px;padding:12px 20px;min-height:50px}
+.admin-login-box{max-width:440px;margin:10px auto}

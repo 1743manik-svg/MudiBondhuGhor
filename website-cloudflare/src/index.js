@@ -225,7 +225,14 @@ export default {
       }
       if (!p.startsWith('/api/')) {
         // static frontend (Workers Assets binding: env.ASSETS)
-        if (env.ASSETS) return env.ASSETS.fetch(req);
+        // /admin = আলাদা মালিকের প্যানেল পেজ (একই index, JS admin-mode চালু করে)
+        if (env.ASSETS) {
+          if (p === '/admin' || p === '/admin/') {
+            const u = new URL(req.url); u.pathname = '/index.html';
+            return env.ASSETS.fetch(new Request(u, req));
+          }
+          return env.ASSETS.fetch(req);
+        }
         return new Response('Not found', { status: 404 });
       }
       await ensureInit(db);
