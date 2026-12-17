@@ -708,6 +708,36 @@ function openProductEditor(p) {
   };
 }
 
+
+/* ---------- PWA: install + service worker ---------- */
+let deferredInstall = null;
+const installBtn = $('#installBtn');
+const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+if (installBtn && isStandalone) installBtn.hidden = true;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstall = e;
+  if (installBtn && !isStandalone) installBtn.hidden = false;
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstall = null;
+  if (installBtn) installBtn.hidden = true;
+  toast('✅ অ্যাপ ইনস্টল হয়েছে! হোম স্ক্রিন থেকে খুলুন।', 5000);
+});
+if (installBtn) installBtn.onclick = async () => {
+  if (deferredInstall) {
+    deferredInstall.prompt();
+    const choice = await deferredInstall.userChoice.catch(() => null);
+    deferredInstall = null;
+    if (choice && choice.outcome === 'accepted') installBtn.hidden = true;
+  } else {
+    toast('📱 ইনস্টল করতে Chrome-এর উপরের ⋮ মেনুতে চাপ দিয়ে “Install app / অ্যাপ ইনস্টল করুন” অথবা “Add to Home screen” বাছুন।', 7000);
+  }
+};
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+
 /* ---------- শুরু ---------- */
 (async () => {
   updateCartCount();
