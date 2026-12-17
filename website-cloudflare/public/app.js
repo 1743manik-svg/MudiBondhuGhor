@@ -502,6 +502,32 @@ async function openAdminLogin(known) {
     };
   }
 }
+function openPasswordReset(token) {
+  openModal(`
+    <h2>🔐 নতুন পাসওয়ার্ড বসান</h2>
+    <p class="hint">নতুন গোপন পাসওয়ার্ড দিন (কমপক্ষে ৮ অক্ষর)। এবার খাতায় লিখে রাখবেন, কারো সঙ্গে ভাগ করবেন না।</p>
+    <div class="form-grid">
+      <input id="rstPass" type="password" placeholder="নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)" autocomplete="new-password">
+      <input id="rstPass2" type="password" placeholder="আবার একই পাসওয়ার্ড দিন" autocomplete="new-password">
+    </div>
+    <div class="row-btns">
+      <button class="big-btn green" id="rstBtn">নতুন পাসওয়ার্ড বসান</button>
+      <button class="big-btn" id="rstCancel" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
+    </div><div id="rstMsg"></div>`);
+  $('#rstCancel').onclick = closeModal;
+  $('#rstBtn').onclick = async () => {
+    const pw = $('#rstPass').value, pw2 = $('#rstPass2').value;
+    if (pw.length < 8) return showResult($('#rstMsg'), 'পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের দিন', true);
+    if (pw !== pw2) return showResult($('#rstMsg'), 'দুইবারের পাসওয়ার্ড মিলছে না, আবার দিন', true);
+    try {
+      await api('/api/admin/reset-password', { method: 'POST', body: JSON.stringify({ token, password: pw }) });
+      history.replaceState(null, '', location.pathname);
+      toast('✅ নতুন পাসওয়ার্ড বসানো হয়েছে, এবার লগইন করুন');
+      await refreshAdminStatus();
+      openAdminLogin();
+    } catch (e) { showResult($('#rstMsg'), esc(e.message), true); }
+  };
+}
 async function showAdminPanel() {
   const panel = $('#adminPanel'); panel.hidden = false;
   panel.innerHTML = '<h2>👑 মালিকের প্যানেল</h2><p>লোড হচ্ছে…</p>';
@@ -755,7 +781,9 @@ if ('serviceWorker' in navigator) {
     await loadShop();
     await refreshAdminStatus();
     await loadProducts();
-    if (isAdmin) showAdminPanel();
+    const resetToken = new URLSearchParams(location.search).get('reset');
+    if (resetToken) openPasswordReset(resetToken);
+    else if (isAdmin) showAdminPanel();
   } catch (e) {
     $('#products').innerHTML = `<div class="result err">ওয়েবসাইট লোড হতে সমস্যা হচ্ছে। ইন্টারনেট দেখে আবার চেষ্টা করুন, অথবা কল করুন 01641-161446।</div>`;
   }

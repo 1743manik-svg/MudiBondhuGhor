@@ -8,6 +8,9 @@ const SHOP = { name: 'মুদি বন্ধু ঘর', address: 'মাও�
 const ORDER_STATUSES = ['new', 'accepted', 'confirmed', 'packaging', 'out_for_delivery', 'delivered', 'cancelled'];
 const PAYMENT_STATUSES = ['Pending', 'Paid', 'Failed', 'Refunded'];
 const PAYMENT_METHODS = ['COD', 'bKash', 'Nagad', 'Rocket', 'DBBL'];
+// একবারের পাসওয়ার্ড রিসেট: শুধু টোকেনের SHA-256 হ্যাশ এখানে আছে, আসল টোকেন কোডে নেই।
+// মালিক নতুন পাসওয়ার্ড বসিয়ে নিলে এই ধ্রুবক ও /api/admin/reset-password রুট সরিয়ে দিতে হবে।
+const RESET_TOKEN_HASH = '7ed22abd08e08ee702abc36d59b45968af96f6c9de15ac9537d8aacd5deec5d8';
 
 // ---------- helpers ----------
 const int = (v, d = 0) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : d; };
@@ -354,6 +357,28 @@ export default {
         const t = cookies(req).session;
         if (t) await run(db, 'DELETE FROM sessions WHERE token=?', t);
         return json({ ok: true }, { 'Set-Cookie': 'session=; HttpOnly; Path=/; Max-Age=0' });
+      }
+      // একবারের রিসেট লিংক (?reset=TOKEN) — ব্যবহারের পর এই রুট সরিয়ে দিতে হবে
+      if (p === '/api/admin/reset-password' && method === 'POST') {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(body.token || '')));
+        const hex = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+        let diff = hex.length ^ RESET_TOKEN_HASH.length;
+        for (let i = 0; i < Math.min(hex.length, RESET_TOKEN_HASH.length); i++) diff |= hex.charCodeAt(i) ^ RESET_TOKEN_HASH.charCodeAt(i);
+        if (diff !== 0) return err('লিংকটি ঠিক নয় বা মেয়াদ শেষ। আবার চেষ্টা করুন।', 401);
+        if (String(body.password || '').length < 8) return err('পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের দিন');
+        const hash = await hashPassword(String(body.password));
+        const existing = await one(db, "SELECT id,username FROM admin_users WHERE username='admin'")
+          || await one(db, 'SELECT id,username FROM admin_users ORDER BY id LIMIT 1');
+        let username = 'admin';
+        if (existing) {
+          username = existing.username;
+          await run(db, 'UPDATE admin_users SET password_hash=? WHERE id=?', hash, existing.id);
+        } else {
+          await run(db, 'INSERT INTO admin_users(username,password_hash) VALUES(?,?)', username, hash);
+        }
+        await run(db, 'DELETE FROM sessions');
+        await audit(db, username, 'password_reset', 'one-time reset link');
+        return json({ ok: true, username }, { 'Set-Cookie': 'session=; HttpOnly; Path=/; Max-Age=0' });
       }
 
       // ---- admin API (login required) ----

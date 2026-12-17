@@ -191,6 +191,31 @@ console.log('— media chunk upload —');
   check('product image_url /media saved', r.data.item.image_url === '/media/' + upId);
 }
 
+console.log('— one-time password reset —');
+{
+  let resetToken = '';
+  try { resetToken = readFileSync(new URL('../../.reset-token.txt', import.meta.url), 'utf8').trim(); } catch (e) {}
+  if (resetToken) {
+    r = await call('POST', '/api/admin/reset-password', { token: 'wrong-token-value', password: 'new-password-456' });
+    check('reset wrong token rejected', r.status === 401);
+    r = await call('POST', '/api/admin/reset-password', { token: resetToken, password: 'short' });
+    check('reset short password rejected', r.status === 400);
+    r = await call('POST', '/api/admin/reset-password', { token: resetToken, password: 'new-password-456' });
+    check('reset correct token ok', r.status === 200 && r.data.ok === true, JSON.stringify(r.data));
+    r = await call('GET', '/api/admin/dashboard', undefined, cookie);
+    check('reset clears old sessions', r.status === 401);
+    r = await call('POST', '/api/admin/login', { username: 'admin', password: 'test-password-123' });
+    check('old password fails after reset', r.status === 401);
+    r = await call('POST', '/api/admin/login', { username: 'admin', password: 'new-password-456' });
+    check('new password works after reset', r.status === 200 && r.setCookie.includes('session='));
+    const cookie2 = r.setCookie.split(';')[0];
+    r = await call('GET', '/api/admin/audit', undefined, cookie2);
+    check('reset audit logged', r.data.log.some(x => x.action === 'password_reset'));
+  } else {
+    console.log('  (skip: .reset-token.txt not present)');
+  }
+}
+
 r = await call('POST', '/api/admin/logout', {}, cookie);
 check('logout ok', r.status === 200);
 r = await call('GET', '/api/admin/dashboard', undefined, cookie);
