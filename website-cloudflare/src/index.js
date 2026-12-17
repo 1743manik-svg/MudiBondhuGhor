@@ -382,7 +382,7 @@ export default {
               headers: {
                 'Content-Type': p.endsWith('.png') ? 'image/png' : 'image/jpeg',
                 'Content-Length': String(bytes.length),
-                'Cache-Control': 'public, max-age=3600',
+                'Cache-Control': 'public, max-age=0, must-revalidate',
               },
             });
           }

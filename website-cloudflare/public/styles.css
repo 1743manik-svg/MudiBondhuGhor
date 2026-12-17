@@ -222,3 +222,11 @@ body.admin-mode .update-bar{bottom:calc(12px + env(safe-area-inset-bottom))}
 .brand p{font-size:22px!important;line-height:1.35;white-space:normal;overflow-wrap:break-word}
 .header-in{flex-wrap:wrap}
 .search-row input{font-size:24px!important}
+
+/* v26: লোগো ঠিক মাপে + দোকানের নাম বড়, এক লাইনে */
+.header-in{flex-wrap:nowrap!important;gap:10px}
+.logo-img{width:76px!important;height:94px!important;flex:0 0 76px!important;object-fit:cover;border-radius:16px;background:#fff}
+.brand{flex:1 1 auto;min-width:0}
+.brand h1{font-size:40px!important;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand p{font-size:20px!important;line-height:1.3}
+@media(max-width:420px){.logo-img{width:64px!important;height:79px!important;flex-basis:64px!important}.brand h1{font-size:34px!important}.brand p{font-size:18px!important}.cart-btn{width:54px;height:52px;font-size:36px}}
