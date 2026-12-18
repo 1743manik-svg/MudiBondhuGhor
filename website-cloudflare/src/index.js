@@ -322,6 +322,12 @@ const SEED_PRODUCTS_20261218 = [
   ['MxN ডিশওয়াশ বার','নিত্যপ্রয়োজনীয়',40,30,'টি','/products/dishwash-bar.jpg?v=31'],
   ['ক্লোজআপ মেনথল ফ্রেশ টুথপেস্ট ৮০ গ্রাম','নিত্যপ্রয়োজনীয়',110,20,'টি','/products/closeup.jpg?v=31'],
 ];
+
+const SEED_PRODUCTS_20261218_B = [
+  ['পেপসোডেন্ট জার্মিচেক টুথপেস্ট ৮০ গ্রাম','নিত্যপ্রয়োজনীয়',110,20,'টি','/products/pepsodent.jpg?v=32'],
+  ['মি. নুডলস ম্যাজিক মাসালা (ইজি প্যাক)','নিত্যপ্রয়োজনীয়',180,20,'প্যাকেট','/products/mr-noodles.jpg?v=32'],
+  ['ডুডলস ইন্সট্যান্ট নুডলস মাসালা ৮ প্যাক','নিত্যপ্রয়োজনীয়',180,20,'প্যাকেট','/products/doodles-noodles.jpg?v=32'],
+];
 let initDone=false;
 async function ensureInit(db){
   if(initDone) return;
@@ -336,6 +342,15 @@ async function ensureInit(db){
       "INSERT INTO products(name,category_id,description,sale_price,cost_price,offer_price,stock,unit,image_url,active,is_sample) SELECT ?,id,'',?,0,NULL,?,?,?,1,1 FROM categories WHERE name=? AND NOT EXISTS(SELECT 1 FROM products WHERE name=?)"
     ).bind(name,price,stock,unit,img,cat,name));
     stmts.push(db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_products_20261218','1')"));
+    await db.batch(stmts);
+  }
+  const seededB=await one(db,"SELECT value FROM settings WHERE key='seed_products_20261218_b'").catch(()=>null);
+  if(!seededB){
+    const stmts=SEED_PRODUCTS_20261218_B.map(([name,cat,price,stock,unit,img])=>db.prepare(
+      "INSERT INTO products(name,category_id,description,sale_price,cost_price,offer_price,stock,unit,image_url,active,is_sample) SELECT ?,id,'',?,0,NULL,?,?,?,1,1 FROM categories WHERE name=? AND NOT EXISTS(SELECT 1 FROM products WHERE name=?)"
+    ).bind(name,price,stock,unit,img,cat,name));
+    stmts.push(db.prepare("UPDATE products SET name='সরকার জোড়া ইলিশ মার্কা ২৯ নাজির চাউল ২৫ কেজি' WHERE name='জোড়া ইলিশ মার্কা ২৯ নাজির চাউল ২৫ কেজি'"));
+    stmts.push(db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_products_20261218_b','1')"));
     await db.batch(stmts);
   }
   initDone=true;
