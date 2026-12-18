@@ -328,6 +328,18 @@ const SEED_PRODUCTS_20261218_B = [
   ['মি. নুডলস ম্যাজিক মাসালা (ইজি প্যাক)','নিত্যপ্রয়োজনীয়',180,20,'প্যাকেট','/products/mr-noodles.jpg?v=32'],
   ['ডুডলস ইন্সট্যান্ট নুডলস মাসালা ৮ প্যাক','নিত্যপ্রয়োজনীয়',180,20,'প্যাকেট','/products/doodles-noodles.jpg?v=32'],
 ];
+const SEED_PRODUCTS_20261218_C = [
+  ['পন্ডস ময়েশ্চারাইজিং বডি লোশন ১০০ মি.লি.','নিত্যপ্রয়োজনীয়',180,20,'টি','/products/ponds-lotion.jpg?v=33'],
+  ['ডেটল অরিজিনাল সাবান ৭৫ গ্রাম','নিত্যপ্রয়োজনীয়',65,20,'টি','/products/dettol-soap.jpg?v=33'],
+  ['কেয়া লেমন অ্যান্ড কোকো বাটার সাবান','নিত্যপ্রয়োজনীয়',55,20,'টি','/products/keya-soap.jpg?v=33'],
+  ['লাক্স ফ্ললেস গ্লো রোজ সোপ ১৫০ গ্রাম','নিত্যপ্রয়োজনীয়',110,20,'টি','/products/lux-soap.jpg?v=33'],
+  ['স্মাইল হ্যান্ড টাওয়েল টিস্যু ১৫০ শিট','নিত্যপ্রয়োজনীয়',90,20,'টি','/products/smile-tissue.jpg?v=33'],
+  ['লাইফবয় সাবান ১০০ গ্রাম','নিত্যপ্রয়োজনীয়',70,20,'টি','/products/lifebuoy-soap.jpg?v=33'],
+  ['ব্যাকট্রল ফ্যামিলি হেলথ সাবান ১০০ গ্রাম','নিত্যপ্রয়োজনীয়',60,20,'টি','/products/bactrol-soap.jpg?v=33'],
+  ['অ্যাকনল অ্যাডভান্সড হাইজিন সাবান ১০০ গ্রাম','নিত্যপ্রয়োজনীয়',60,20,'টি','/products/acnol-soap.jpg?v=33'],
+  ['পন্ডস ব্রাইট বিউটি সিরাম ফেসিয়াল ফোম','নিত্যপ্রয়োজনীয়',220,20,'টি','/products/ponds-facewash.jpg?v=33'],
+  ['মেরিল ভিটামিন সি লিপজেল ১০ গ্রাম','নিত্যপ্রয়োজনীয়',60,20,'টি','/products/meril-lipgel.jpg?v=33'],
+];
 let initDone=false;
 async function ensureInit(db){
   if(initDone) return;
@@ -351,6 +363,14 @@ async function ensureInit(db){
     ).bind(name,price,stock,unit,img,cat,name));
     stmts.push(db.prepare("UPDATE products SET name='সরকার জোড়া ইলিশ মার্কা ২৯ নাজির চাউল ২৫ কেজি' WHERE name='জোড়া ইলিশ মার্কা ২৯ নাজির চাউল ২৫ কেজি'"));
     stmts.push(db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_products_20261218_b','1')"));
+    await db.batch(stmts);
+  }
+  const seededC=await one(db,"SELECT value FROM settings WHERE key='seed_products_20261218_c'").catch(()=>null);
+  if(!seededC){
+    const stmts=SEED_PRODUCTS_20261218_C.map(([name,cat,price,stock,unit,img])=>db.prepare(
+      "INSERT INTO products(name,category_id,description,sale_price,cost_price,offer_price,stock,unit,image_url,active,is_sample) SELECT ?,id,'',?,0,NULL,?,?,?,1,1 FROM categories WHERE name=? AND NOT EXISTS(SELECT 1 FROM products WHERE name=?)"
+    ).bind(name,price,stock,unit,img,cat,name));
+    stmts.push(db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_products_20261218_c','1')"));
     await db.batch(stmts);
   }
   initDone=true;
