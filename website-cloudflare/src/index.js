@@ -352,6 +352,9 @@ const SEED_PRODUCTS_20261218_D = [
   ['মডার্ন হারবাল জিনসেং এন্ড হানি ফেসওয়াশ','নিত্যপ্রয়োজনীয়',180,20,'টি','/products/modern-herbal.jpg?v=34'],
   ['তিব্বত স্নো স্কিন ক্রিম ৫০ গ্রাম','নিত্যপ্রয়োজনীয়',90,20,'টি','/products/tibet-snow.jpg?v=34'],
 ];
+const SEED_PRODUCTS_20261218_E = [
+  ['গ্লো অ্যান্ড লাভলি অ্যাডভান্সড মাল্টি ভিটামিন ক্রিম','নিত্যপ্রয়োজনীয়',150,20,'টি','/products/glow-lovely.jpg?v=35'],
+];
 let initDone=false;
 async function ensureInit(db){
   if(initDone) return;
@@ -391,6 +394,14 @@ async function ensureInit(db){
       "INSERT INTO products(name,category_id,description,sale_price,cost_price,offer_price,stock,unit,image_url,active,is_sample) SELECT ?,id,'',?,0,NULL,?,?,?,1,1 FROM categories WHERE name=? AND NOT EXISTS(SELECT 1 FROM products WHERE name=?)"
     ).bind(name,price,stock,unit,img,cat,name));
     stmts.push(db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_products_20261218_d','1')"));
+    await db.batch(stmts);
+  }
+  const seededE=await one(db,"SELECT value FROM settings WHERE key='seed_products_20261218_e'").catch(()=>null);
+  if(!seededE){
+    const stmts=SEED_PRODUCTS_20261218_E.map(([name,cat,price,stock,unit,img])=>db.prepare(
+      "INSERT INTO products(name,category_id,description,sale_price,cost_price,offer_price,stock,unit,image_url,active,is_sample) SELECT ?,id,'',?,0,NULL,?,?,?,1,1 FROM categories WHERE name=? AND NOT EXISTS(SELECT 1 FROM products WHERE name=?)"
+    ).bind(name,price,stock,unit,img,cat,name));
+    stmts.push(db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_products_20261218_e','1')"));
     await db.batch(stmts);
   }
   initDone=true;
