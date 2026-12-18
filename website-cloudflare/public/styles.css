@@ -247,3 +247,10 @@ body{font-size:16px;line-height:1.5}
 .add-btn,.edit-btn,.big-btn{min-height:48px;padding:10px}
 .logo-img{width:60px!important;height:74px!important;flex-basis:60px!important}
 @media(max-width:420px){.brand h1{font-size:26px!important}.logo-img{width:52px!important;height:64px!important;flex-basis:52px!important}}
+
+.search-row{position:relative}
+.search-suggest{position:absolute;left:14px;right:14px;top:calc(100% - 6px);background:#fff;color:#123;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.25);z-index:60;overflow:hidden;max-height:60vh;overflow-y:auto}
+.search-suggest button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid #e6f0e9;padding:12px 14px;font-size:16px;cursor:pointer;color:#123}
+.search-suggest button:active{background:#e8f6ee}
+.search-suggest img{width:40px;height:40px;object-fit:cover;border-radius:8px;flex:0 0 auto}
+.search-suggest .sg-price{margin-left:auto;color:#0a7a42;font-weight:700;white-space:nowrap}

@@ -6,7 +6,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
 const tk = n => '৳' + bn(Number(n || 0).toLocaleString('en-IN'));
-const CAT_ICON = { 'চাল ও আটা': '🍚', 'ডাল ও মসলা': '🌶️', 'তেল ও ঘি': '🫙', 'চিনি ও লবণ': '🧂', 'গ্যাস সিলিন্ডার': '🛢️', 'নিত্যপ্রয়োজনীয়': '🧺' };
+const CAT_ICON = { 'চাল / আটা': '🍚', 'ডাল ও মশলা': '🌶️', 'তেল ও ঘি': '🫙', 'জ্বালানি': '🛢️', 'প্রসাধনী': '🧴', 'ডেজার্ট': '🍮', 'বেকারি ও স্ন্যাক্স': '🍪', 'অন্যান্য': '🧺' };
 const STATUS_BN = { new: 'নতুন অর্ডার', accepted: 'অর্ডার গ্রহণ করা হয়েছে', confirmed: 'অর্ডার নিশ্চিত হয়েছে', packaging: 'প্যাকেজিং চলছে', out_for_delivery: 'ডেলিভারির জন্য পাঠানো হয়েছে', delivered: 'ডেলিভারি সম্পন্ন হয়েছে', cancelled: 'বাতিল হয়েছে' };
 
 let shop = null, products = [], cart = JSON.parse(localStorage.getItem('mbg_cart') || '{}');
@@ -276,7 +276,7 @@ function priceHtml(p) {
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=38'],['লবণ','/products/salt.jpg?v=38'],['ডিম','/products/eggs.jpg?v=38'],['দুধ','/products/milk.jpg?v=38'],['সাবান','/products/soap.jpg?v=38']];
+  const map=[['চিনি','/products/sugar.jpg?v=39'],['লবণ','/products/salt.jpg?v=39'],['ডিম','/products/eggs.jpg?v=39'],['দুধ','/products/milk.jpg?v=39'],['সাবান','/products/soap.jpg?v=39']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
@@ -337,11 +337,37 @@ function renderProducts() {
 }
 const sortSel = $('#sortSelect');
 if (sortSel) sortSel.onchange = () => { sortMode = sortSel.value; renderProducts(); };
-let searchTimer;
+let searchTimer, allProductsCache = null;
+async function ensureAllProducts() {
+  if (allProductsCache) return allProductsCache;
+  try { const r = await api('/api/products'); allProductsCache = r.products || []; } catch(e) { allProductsCache = products; }
+  return allProductsCache;
+}
+function hideSuggest() { const b = $('#searchSuggest'); if (b) b.hidden = true; }
+async function showSuggest(q) {
+  const box = $('#searchSuggest'); if (!box) return;
+  q = (q || '').trim();
+  if (!q) { box.hidden = true; return; }
+  const all = await ensureAllProducts();
+  const starts = all.filter(p => (p.name || '').startsWith(q));
+  const contains = all.filter(p => !(p.name || '').startsWith(q) && (p.name || '').includes(q));
+  const hits = [...starts, ...contains].slice(0, 12);
+  if (!hits.length) { box.innerHTML = '<button type="button" disabled>কোনো পণ্য পাওয়া যায়নি</button>'; box.hidden = false; return; }
+  box.innerHTML = hits.map(p => `<button type="button" data-suggest="${p.id}">${productPhoto(p) ? `<img src="${esc(productPhoto(p))}" alt="">` : ''}<span>${esc(p.name)}</span><span class="sg-price">${tk(p.offer_price && p.offer_price < p.sale_price ? p.offer_price : p.sale_price)}</span></button>`).join('');
+  box.hidden = false;
+  box.querySelectorAll('[data-suggest]').forEach(el => el.onclick = () => {
+    const p = hits.find(x => x.id === +el.dataset.suggest);
+    hideSuggest();
+    if (p) { $('#searchInput').value = p.name; searchQ = p.name; activeCat = 0; renderPills(); loadProducts().catch(err => toast(err.message)); }
+  });
+}
 $('#searchInput').oninput = e => {
+  showSuggest(e.target.value);
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => { searchQ = e.target.value.trim(); loadProducts().catch(err => toast(err.message)); }, 300);
 };
+$('#searchInput').onfocus = e => showSuggest(e.target.value);
+document.addEventListener('click', e => { if (!e.target.closest('.search-row')) hideSuggest(); });
 
 /* ---------- কার্ট ---------- */
 function saveCart() { localStorage.setItem('mbg_cart', JSON.stringify(cart)); updateCartCount(); }
@@ -901,7 +927,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v38';
+const APP_VERSION = 'v39';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');

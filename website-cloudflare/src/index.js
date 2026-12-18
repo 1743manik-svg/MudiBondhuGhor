@@ -436,6 +436,40 @@ async function ensureInit(db){
       db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_products_20261218_h','1')"),
     ]);
   }
+  const seededCat=await one(db,"SELECT value FROM settings WHERE key='seed_categories_20261219'").catch(()=>null);
+  if(!seededCat){
+    await db.batch([
+      db.prepare("UPDATE categories SET name='চাল / আটা' WHERE name='চাল ও আটা'"),
+      db.prepare("UPDATE categories SET name='ডাল ও মশলা' WHERE name='ডাল ও মসলা'"),
+      db.prepare("UPDATE categories SET name='জ্বালানি' WHERE name='গ্যাস সিলিন্ডার'"),
+      db.prepare("INSERT INTO categories(name,sort,active) SELECT 'চাল / আটা',1,1 WHERE NOT EXISTS(SELECT 1 FROM categories WHERE name='চাল / আটা')"),
+      db.prepare("UPDATE categories SET sort=1,active=1 WHERE name='চাল / আটা'"),
+      db.prepare("INSERT INTO categories(name,sort,active) SELECT 'ডাল ও মশলা',2,1 WHERE NOT EXISTS(SELECT 1 FROM categories WHERE name='ডাল ও মশলা')"),
+      db.prepare("UPDATE categories SET sort=2,active=1 WHERE name='ডাল ও মশলা'"),
+      db.prepare("INSERT INTO categories(name,sort,active) SELECT 'তেল ও ঘি',3,1 WHERE NOT EXISTS(SELECT 1 FROM categories WHERE name='তেল ও ঘি')"),
+      db.prepare("UPDATE categories SET sort=3,active=1 WHERE name='তেল ও ঘি'"),
+      db.prepare("INSERT INTO categories(name,sort,active) SELECT 'জ্বালানি',4,1 WHERE NOT EXISTS(SELECT 1 FROM categories WHERE name='জ্বালানি')"),
+      db.prepare("UPDATE categories SET sort=4,active=1 WHERE name='জ্বালানি'"),
+      db.prepare("INSERT INTO categories(name,sort,active) SELECT 'প্রসাধনী',5,1 WHERE NOT EXISTS(SELECT 1 FROM categories WHERE name='প্রসাধনী')"),
+      db.prepare("UPDATE categories SET sort=5,active=1 WHERE name='প্রসাধনী'"),
+      db.prepare("INSERT INTO categories(name,sort,active) SELECT 'ডেজার্ট',6,1 WHERE NOT EXISTS(SELECT 1 FROM categories WHERE name='ডেজার্ট')"),
+      db.prepare("UPDATE categories SET sort=6,active=1 WHERE name='ডেজার্ট'"),
+      db.prepare("INSERT INTO categories(name,sort,active) SELECT 'বেকারি ও স্ন্যাক্স',7,1 WHERE NOT EXISTS(SELECT 1 FROM categories WHERE name='বেকারি ও স্ন্যাক্স')"),
+      db.prepare("UPDATE categories SET sort=7,active=1 WHERE name='বেকারি ও স্ন্যাক্স'"),
+      db.prepare("INSERT INTO categories(name,sort,active) SELECT 'অন্যান্য',8,1 WHERE NOT EXISTS(SELECT 1 FROM categories WHERE name='অন্যান্য')"),
+      db.prepare("UPDATE categories SET sort=8,active=1 WHERE name='অন্যান্য'"),
+      db.prepare("UPDATE products SET category_id=(SELECT id FROM categories WHERE name='চাল / আটা') WHERE id IN (20)"),
+      db.prepare("UPDATE products SET category_id=(SELECT id FROM categories WHERE name='ডাল ও মশলা') WHERE id IN (13,50,51,52,53,54,55,56,57)"),
+      db.prepare("UPDATE products SET category_id=(SELECT id FROM categories WHERE name='তেল ও ঘি') WHERE id IN (41)"),
+      db.prepare("UPDATE products SET category_id=(SELECT id FROM categories WHERE name='জ্বালানি') WHERE id IN (12,14,15)"),
+      db.prepare("UPDATE products SET category_id=(SELECT id FROM categories WHERE name='প্রসাধনী') WHERE id IN (16,21,22,23,25,26,29,30,31,32,34,35,36,37,38,39,42,43,44,45,46,47,48,49)"),
+      db.prepare("UPDATE products SET category_id=(SELECT id FROM categories WHERE name='ডেজার্ট') WHERE id IN (7,11,17)"),
+      db.prepare("UPDATE products SET category_id=(SELECT id FROM categories WHERE name='বেকারি ও স্ন্যাক্স') WHERE id IN (27,28)"),
+      db.prepare("UPDATE products SET category_id=(SELECT id FROM categories WHERE name='অন্যান্য') WHERE id IN (8,10,18,19,24,33,40)"),
+      db.prepare("UPDATE categories SET active=0 WHERE name IN ('নিত্যপ্রয়োজনীয়','চিনি ও লবণ')"),
+      db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_categories_20261219','1')"),
+    ]);
+  }
   initDone=true;
 }
 
