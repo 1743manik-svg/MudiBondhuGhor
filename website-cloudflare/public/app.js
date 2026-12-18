@@ -276,7 +276,7 @@ function priceHtml(p) {
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=39'],['লবণ','/products/salt.jpg?v=39'],['ডিম','/products/eggs.jpg?v=39'],['দুধ','/products/milk.jpg?v=39'],['সাবান','/products/soap.jpg?v=39']];
+  const map=[['চিনি','/products/sugar.jpg?v=40'],['লবণ','/products/salt.jpg?v=40'],['ডিম','/products/eggs.jpg?v=40'],['দুধ','/products/milk.jpg?v=40'],['সাবান','/products/soap.jpg?v=40']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
@@ -358,7 +358,13 @@ async function showSuggest(q) {
   box.querySelectorAll('[data-suggest]').forEach(el => el.onclick = () => {
     const p = hits.find(x => x.id === +el.dataset.suggest);
     hideSuggest();
-    if (p) { $('#searchInput').value = p.name; searchQ = p.name; activeCat = 0; renderPills(); loadProducts().catch(err => toast(err.message)); }
+    if (p) {
+      $('#searchInput').value = p.name; searchQ = p.name; activeCat = 0; renderPills();
+      products = [p]; renderProducts();
+      const card = document.getElementById('pcard-' + p.id);
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      openProductDetail(p);
+    }
   });
 }
 $('#searchInput').oninput = e => {
@@ -927,7 +933,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v39';
+const APP_VERSION = 'v40';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
