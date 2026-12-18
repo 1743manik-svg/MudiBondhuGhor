@@ -422,6 +422,13 @@ async function ensureInit(db){
     stmts.push(db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_products_20261218_f','1')"));
     await db.batch(stmts);
   }
+  const seededG=await one(db,"SELECT value FROM settings WHERE key='seed_products_20261218_g'").catch(()=>null);
+  if(!seededG){
+    await db.batch([
+      db.prepare("UPDATE products SET image_url=REPLACE(image_url,'?v=36','?v=37') WHERE image_url LIKE '/products/%?v=36'"),
+      db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_products_20261218_g','1')"),
+    ]);
+  }
   initDone=true;
 }
 
