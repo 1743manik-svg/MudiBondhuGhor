@@ -276,7 +276,7 @@ function priceHtml(p) {
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=35'],['লবণ','/products/salt.jpg?v=35'],['ডিম','/products/eggs.jpg?v=35'],['দুধ','/products/milk.jpg?v=35'],['সাবান','/products/soap.jpg?v=35']];
+  const map=[['চিনি','/products/sugar.jpg?v=36'],['লবণ','/products/salt.jpg?v=36'],['ডিম','/products/eggs.jpg?v=36'],['দুধ','/products/milk.jpg?v=36'],['সাবান','/products/soap.jpg?v=36']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
@@ -901,7 +901,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v35';
+const APP_VERSION = 'v36';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');

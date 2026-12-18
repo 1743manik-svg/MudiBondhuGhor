@@ -355,6 +355,16 @@ const SEED_PRODUCTS_20261218_D = [
 const SEED_PRODUCTS_20261218_E = [
   ['গ্লো অ্যান্ড লাভলি অ্যাডভান্সড মাল্টি ভিটামিন ক্রিম','নিত্যপ্রয়োজনীয়',150,20,'টি','/products/glow-lovely.jpg?v=35'],
 ];
+const SEED_PRODUCTS_20261218_F = [
+  ['হলুদের গুঁড়া','ডাল ও মসলা',60,20,'২০০ গ্রাম প্যাকেট','/products/holud-gura.jpg?v=36'],
+  ['মরিচের গুঁড়া','ডাল ও মসলা',80,20,'২০০ গ্রাম প্যাকেট','/products/morich-gura.jpg?v=36'],
+  ['লবঙ্গ','ডাল ও মসলা',250,20,'১০০ গ্রাম','/products/lobongo.jpg?v=36'],
+  ['এলাচ','ডাল ও মসলা',400,20,'১০০ গ্রাম','/products/elach.jpg?v=36'],
+  ['দারুচিনি','ডাল ও মসলা',120,20,'১০০ গ্রাম','/products/daruchini.jpg?v=36'],
+  ['কালোজিরা','ডাল ও মসলা',80,20,'১০০ গ্রাম','/products/kalojira.jpg?v=36'],
+  ['তেজপাতা','ডাল ও মসলা',50,20,'১০০ গ্রাম','/products/tejpata.jpg?v=36'],
+  ['ধনিয়ার গুঁড়া','ডাল ও মসলা',60,20,'২০০ গ্রাম প্যাকেট','/products/dhonia-gura.jpg?v=36'],
+];
 let initDone=false;
 async function ensureInit(db){
   if(initDone) return;
@@ -402,6 +412,14 @@ async function ensureInit(db){
       "INSERT INTO products(name,category_id,description,sale_price,cost_price,offer_price,stock,unit,image_url,active,is_sample) SELECT ?,id,'',?,0,NULL,?,?,?,1,1 FROM categories WHERE name=? AND NOT EXISTS(SELECT 1 FROM products WHERE name=?)"
     ).bind(name,price,stock,unit,img,cat,name));
     stmts.push(db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_products_20261218_e','1')"));
+    await db.batch(stmts);
+  }
+  const seededF=await one(db,"SELECT value FROM settings WHERE key='seed_products_20261218_f'").catch(()=>null);
+  if(!seededF){
+    const stmts=SEED_PRODUCTS_20261218_F.map(([name,cat,price,stock,unit,img])=>db.prepare(
+      "INSERT INTO products(name,category_id,description,sale_price,cost_price,offer_price,stock,unit,image_url,active,is_sample) SELECT ?,id,'',?,0,NULL,?,?,?,1,1 FROM categories WHERE name=? AND NOT EXISTS(SELECT 1 FROM products WHERE name=?)"
+    ).bind(name,price,stock,unit,img,cat,name));
+    stmts.push(db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_products_20261218_f','1')"));
     await db.batch(stmts);
   }
   initDone=true;
