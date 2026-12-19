@@ -276,7 +276,7 @@ function priceHtml(p) {
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=43'],['লবণ','/products/salt.jpg?v=43'],['ডিম','/products/eggs.jpg?v=43'],['দুধ','/products/milk.jpg?v=43'],['সাবান','/products/soap.jpg?v=43']];
+  const map=[['চিনি','/products/sugar.jpg?v=44'],['লবণ','/products/salt.jpg?v=44'],['ডিম','/products/eggs.jpg?v=44'],['দুধ','/products/milk.jpg?v=44'],['সাবান','/products/soap.jpg?v=44']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
@@ -467,7 +467,20 @@ async function renderCart() {
   } catch (e) { sum.innerHTML = `<div class="result err">${esc(e.message)}</div>`; }
 }
 $('#coArea').onchange = renderCart;
-$('#coPayment').onchange = e => { $('#txnBox').hidden = e.target.value === 'COD'; };
+$('#coPayment').onchange = e => {
+  const v = e.target.value;
+  $('#txnBox').hidden = v === 'COD';
+  const box = $('#payNumBox');
+  if (box) {
+    box.hidden = !(v === 'bKash' || v === 'Nagad');
+    $('#payNumLabel').textContent = v === 'bKash' ? 'বিকাশ (bKash) নম্বর' : 'নগদ (Nagad) নম্বর';
+  }
+};
+const _copyBtn = $('#copyPayNum');
+if (_copyBtn) _copyBtn.onclick = async () => {
+  try { await navigator.clipboard.writeText('01921659302'); toast('✅ নম্বর কপি হয়েছে: 01921-659302'); }
+  catch (e) { toast('নম্বর: 01921-659302'); }
+};
 $('#placeOrderBtn').onclick = async () => {
   const ids = Object.keys(cart).filter(id => cart[id] > 0);
   if (!ids.length) return toast('কার্ট খালি');
@@ -986,7 +999,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v43';
+const APP_VERSION = 'v44';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
