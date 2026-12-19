@@ -276,7 +276,7 @@ function priceHtml(p) {
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=46'],['লবণ','/products/salt.jpg?v=46'],['ডিম','/products/eggs.jpg?v=46'],['দুধ','/products/milk.jpg?v=46'],['সাবান','/products/soap.jpg?v=46']];
+  const map=[['চিনি','/products/sugar.jpg?v=47'],['লবণ','/products/salt.jpg?v=47'],['ডিম','/products/eggs.jpg?v=47'],['দুধ','/products/milk.jpg?v=47'],['সাবান','/products/soap.jpg?v=47']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
@@ -512,9 +512,32 @@ $('#placeOrderBtn').onclick = async () => {
   } catch (e) { showResult($('#orderResult'), esc(e.message), true); }
   btn.disabled = false; btn.textContent = '✅ অর্ডার নিশ্চিত করুন';
 };
+function receiptText(o) {
+  const lines = [
+    '🧾 মুদি বন্ধু ঘর — অর্ডারের মেমো',
+    'আনসার রোড, মাওনা, শ্রীপুর, গাজীপুর',
+    'কল/WhatsApp: 01641-161446',
+    'অর্ডার নম্বর: ' + o.order_no,
+    'নাম: ' + o.customer_name + ' • মোবাইল: ' + o.mobile,
+    'ঠিকানা: ' + o.address,
+    '------------------------------',
+    ...(o.items || []).map(i => i.product_name + ' × ' + i.qty + ' = ৳' + i.line_total),
+    '------------------------------',
+    'মোট: ৳' + o.subtotal,
+    o.discount ? 'ছাড়: − ৳' + o.discount : '',
+    'ডেলিভারি: ' + (o.delivery_charge ? '৳' + o.delivery_charge : 'ফ্রী'),
+    'সর্বমোট: ৳' + o.total,
+    'পেমেন্ট: ' + o.payment_method + ' (' + (o.payment_status === 'Paid' ? 'Paid' : 'যাচাই বাকি') + ')',
+    'ধন্যবাদ! আবার অর্ডার করুন: https://mudi-bondhu-ghar.1743manik.workers.dev',
+  ].filter(Boolean);
+  return lines.join('\n');
+}
 function invoiceHtml(o, fresh) {
+  window.__lastReceipt = receiptText(o);
+  window.__lastOrderMobile = o.mobile;
   return `<div class="invoice">
-    <h3>${fresh ? '🎉 অর্ডার সফল!' : '📦 অর্ডারের বিবরণ'}</h3>
+    <h3>${fresh ? '🎉 অর্ডার সফল! আপনার মেমো' : '📦 অর্ডারের মেমো'}</h3>
+    <p style="text-align:center"><b>🧾 মুদি বন্ধু ঘর</b><br>আনসার রোড, মাওনা, শ্রীপুর, গাজীপুর<br>কল/WhatsApp: 01641-161446</p>
     <p>অর্ডার নম্বর: <b>${esc(o.order_no)}</b><br>
     অবস্থা: <b>${esc(STATUS_BN[o.status] || o.status)}</b> • পেমেন্ট: <b>${esc(o.payment_status)}</b><br>
     নাম: ${esc(o.customer_name)} • মোবাইল: ${esc(o.mobile)}<br>
@@ -526,9 +549,23 @@ function invoiceHtml(o, fresh) {
     <div style="display:flex;justify-content:space-between"><span>ডেলিভারি</span><span>${o.delivery_charge ? tk(o.delivery_charge) : 'ফ্রী'}</span></div>
     <div style="display:flex;justify-content:space-between;font-weight:700;font-size:19px"><span>সর্বমোট</span><span>${tk(o.total)}</span></div>
     ${fresh ? `<a class="big-btn" style="display:block;text-align:center;background:#25d366;color:#fff;text-decoration:none;margin-top:10px" target="_blank" rel="noopener" href="https://wa.me/8801641161446?text=${encodeURIComponent('আসসালামু আলাইকুম, আমি ওয়েবসাইটে অর্ডার করেছি। অর্ডার নম্বর: ' + o.order_no + ', নাম: ' + o.customer_name + ', মোবাইল: ' + o.mobile + ', ঠিকানা: ' + o.address + ', মোট: ৳' + o.total)}">💬 WhatsApp-এ দোকানে অর্ডারটা জানান</a>` : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button type="button" class="small-btn" onclick="shareReceipt()" style="font-size:17px;padding:12px 16px">📤 মেমো পাঠান / সেভ করুন</button>
+      <button type="button" class="small-btn" onclick="copyReceipt()" style="font-size:17px;padding:12px 16px">📋 মেমো কপি করুন</button>
+      <a class="small-btn" style="font-size:17px;padding:12px 16px;background:#25d366;color:#fff;text-decoration:none;border-radius:10px" target="_blank" rel="noopener" href="https://wa.me/88${esc(o.mobile)}?text=${encodeURIComponent(receiptText(o))}">💬 কাস্টমারের WhatsApp-এ মেমো পাঠান</a>
+    </div>
     <p class="hint">অর্ডার নম্বরটা মনে রাখুন। যেকোনো প্রয়োজনে কল/WhatsApp: 01641-161446</p>
   </div>`;
 }
+window.shareReceipt = async () => {
+  const text = window.__lastReceipt || '';
+  if (navigator.share) { try { await navigator.share({ title: 'মুদি বন্ধু ঘর — অর্ডারের মেমো', text }); return; } catch (e) {} }
+  copyReceipt();
+};
+window.copyReceipt = async () => {
+  try { await navigator.clipboard.writeText(window.__lastReceipt || ''); toast('✅ মেমো কপি হয়েছে'); }
+  catch (e) { toast('মেমো কপি করা যায়নি'); }
+};
 
 /* ---------- ট্র্যাক / সহকারী / অভিযোগ ---------- */
 $('#trackBtn').onclick = async () => {
@@ -1020,7 +1057,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v46';
+const APP_VERSION = 'v47';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
