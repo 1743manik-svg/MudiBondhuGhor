@@ -276,7 +276,7 @@ function priceHtml(p) {
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=45'],['লবণ','/products/salt.jpg?v=45'],['ডিম','/products/eggs.jpg?v=45'],['দুধ','/products/milk.jpg?v=45'],['সাবান','/products/soap.jpg?v=45']];
+  const map=[['চিনি','/products/sugar.jpg?v=46'],['লবণ','/products/salt.jpg?v=46'],['ডিম','/products/eggs.jpg?v=46'],['দুধ','/products/milk.jpg?v=46'],['সাবান','/products/soap.jpg?v=46']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
@@ -351,7 +351,7 @@ async function showSuggest(q) {
   const all = await ensureAllProducts();
   const starts = all.filter(p => (p.name || '').startsWith(q));
   const contains = all.filter(p => !(p.name || '').startsWith(q) && (p.name || '').includes(q));
-  const hits = [...starts, ...contains].slice(0, 12);
+  const hits = [...starts, ...contains].slice(0, 6);
   if (!hits.length) { box.innerHTML = '<button type="button" disabled>কোনো পণ্য পাওয়া যায়নি</button>'; box.hidden = false; return; }
   box.innerHTML = hits.map(p => `<button type="button" data-suggest="${p.id}">${productPhoto(p) ? `<img src="${esc(productPhoto(p))}" alt="">` : ''}<span>${esc(p.name)}</span><span class="sg-price">${tk(p.offer_price && p.offer_price < p.sale_price ? p.offer_price : p.sale_price)}</span></button>`).join('');
   box.hidden = false;
@@ -757,17 +757,38 @@ async function adminTab(tab) {
     if (tab === 'orders') {
       const r = await api('/api/admin/orders');
       body.innerHTML = r.orders.length ? r.orders.map(o => `
-        <div class="admin-item">
-          <b>${esc(o.order_no)}</b> — ${esc(o.customer_name)} (${esc(o.mobile)})<br>
-          ${esc(o.address)}<br>
-          ${(o.items || []).map(i => `${esc(i.product_name)} × ${bn(i.qty)}`).join(', ')}<br>
-          মোট: <b>${tk(o.total)}</b> • ${esc(o.payment_method)}${o.txn_id ? ' • Txn: ' + esc(o.txn_id) : ''}
-          <div>
+        <div class="admin-item" style="font-size:19px;line-height:1.55;padding:16px;border:3px solid ${o.status === 'new' ? '#e53935' : '#cfe8d8'};border-radius:16px;margin-bottom:14px;background:${o.status === 'new' ? '#fff5f5' : '#fff'}">
+          ${o.status === 'new' ? '<div style="background:#e53935;color:#fff;border-radius:10px;padding:6px 12px;font-weight:800;text-align:center;margin-bottom:10px">🔔 নতুন অর্ডার</div>' : ''}
+          <div style="font-size:23px;font-weight:800">👤 ${esc(o.customer_name)}</div>
+          <div>📞 <a href="tel:${esc(o.mobile)}" style="font-weight:800;color:#0a7a42">${esc(o.mobile)}</a>
+          <a href="https://wa.me/88${esc(o.mobile)}" target="_blank" rel="noopener" style="background:#25d366;color:#fff;border-radius:999px;padding:4px 14px;text-decoration:none;font-weight:700">WhatsApp</a></div>
+          <div>🏠 ঠিকানা: <b>${esc(o.address)}</b>${o.area_name ? ' (' + esc(o.area_name) + ')' : ''}</div>
+          <div style="background:#f2fbf5;border-radius:12px;padding:10px 12px;margin:10px 0">
+            <b>🛒 যা যা অর্ডার করেছে:</b><br>
+            ${(o.items || []).map(i => `• ${esc(i.product_name)} — ${bn(i.qty)} ${esc(i.unit || '')} = ${tk(i.line_total)}`).join('<br>')}
+          </div>
+          <div style="font-size:24px;font-weight:800">💰 মোট: ${tk(o.total)}</div>
+          <div>পেমেন্ট: <b>${esc(o.payment_method)}</b>${o.txn_id ? ' • Txn: ' + esc(o.txn_id) : ''} • ${o.payment_status === 'Paid' ? '✅ Paid' : '⏳ যাচাই বাকি'}</div>
+          <div style="color:#666;font-size:16px">অর্ডার নম্বর: ${esc(o.order_no)}${o.created_at ? ' • ' + esc(o.created_at) : ''}</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button class="small-btn" data-ostatus="${o.id}:accepted" style="font-size:18px;padding:12px 18px">✅ গ্রহণ করলাম</button>
+            <button class="small-btn" data-ostatus="${o.id}:out_for_delivery" style="font-size:18px;padding:12px 18px">🚚 ডেলিভারিতে পাঠালাম</button>
+            <button class="small-btn" data-ostatus="${o.id}:delivered" style="font-size:18px;padding:12px 18px">🎉 পৌঁছে গেছে</button>
+            <button class="small-btn ghost" data-ostatus="${o.id}:cancelled" style="font-size:18px;padding:12px 18px">❌ বাতিল</button>
+          </div>
+          <div style="margin-top:10px">
             <select id="ost-${o.id}">${Object.keys(STATUS_BN).map(s => `<option value="${s}"${o.status === s ? ' selected' : ''}>${STATUS_BN[s]}</option>`).join('')}</select>
             <select id="opay-${o.id}">${['Pending', 'Paid', 'Failed', 'Refunded'].map(s => `<option${o.payment_status === s ? ' selected' : ''}>${s}</option>`).join('')}</select>
             <button class="small-btn" data-osave="${o.id}">সেভ করুন</button>
           </div>
         </div>`).join('') : '<p>এখনো কোনো অর্ডার নেই।</p>';
+      body.querySelectorAll('[data-ostatus]').forEach(el => el.onclick = async () => {
+        const [id, st] = el.dataset.ostatus.split(':');
+        try {
+          await api(`/api/admin/orders/${id}`, { method: 'PATCH', body: JSON.stringify({ status: st }) });
+          toast('✅ অর্ডারের অবস্থা বদলেছে'); adminTab('orders');
+        } catch (e) { toast(e.message); }
+      });
       body.querySelectorAll('[data-osave]').forEach(el => el.onclick = async () => {
         try {
           await api(`/api/admin/orders/${el.dataset.osave}`, {
@@ -999,7 +1020,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v45';
+const APP_VERSION = 'v46';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
