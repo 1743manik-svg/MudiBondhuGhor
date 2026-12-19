@@ -276,7 +276,7 @@ function priceHtml(p) {
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=41'],['লবণ','/products/salt.jpg?v=41'],['ডিম','/products/eggs.jpg?v=41'],['দুধ','/products/milk.jpg?v=41'],['সাবান','/products/soap.jpg?v=41']];
+  const map=[['চিনি','/products/sugar.jpg?v=42'],['লবণ','/products/salt.jpg?v=42'],['ডিম','/products/eggs.jpg?v=42'],['দুধ','/products/milk.jpg?v=42'],['সাবান','/products/soap.jpg?v=42']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
@@ -502,6 +502,7 @@ function invoiceHtml(o, fresh) {
     ${o.discount ? `<div style="display:flex;justify-content:space-between"><span>ছাড়</span><span>− ${tk(o.discount)}</span></div>` : ''}
     <div style="display:flex;justify-content:space-between"><span>ডেলিভারি</span><span>${o.delivery_charge ? tk(o.delivery_charge) : 'ফ্রী'}</span></div>
     <div style="display:flex;justify-content:space-between;font-weight:700;font-size:19px"><span>সর্বমোট</span><span>${tk(o.total)}</span></div>
+    ${fresh ? `<a class="big-btn" style="display:block;text-align:center;background:#25d366;color:#fff;text-decoration:none;margin-top:10px" target="_blank" rel="noopener" href="https://wa.me/8801641161446?text=${encodeURIComponent('আসসালামু আলাইকুম, আমি ওয়েবসাইটে অর্ডার করেছি। অর্ডার নম্বর: ' + o.order_no + ', নাম: ' + o.customer_name + ', মোবাইল: ' + o.mobile + ', ঠিকানা: ' + o.address + ', মোট: ৳' + o.total)}">💬 WhatsApp-এ দোকানে অর্ডারটা জানান</a>` : ''}
     <p class="hint">অর্ডার নম্বরটা মনে রাখুন। যেকোনো প্রয়োজনে কল/WhatsApp: 01641-161446</p>
   </div>`;
 }
@@ -652,12 +653,12 @@ async function showAdminPanel() {
       <button class="small-btn" id="bannerEditAdminBtn">🎬 ব্যানার ভিডিও/ছবি বদলান</button>
       <button class="small-btn ghost" id="logoutBtn">লগআউট</button>
       <div class="admin-tabs">
-        <button data-tab="orders" class="active">📦 অর্ডার</button>
+        <button data-tab="orders" class="active">📦 অর্ডার <span id="newOrderBadge" style="background:#e53935;color:#fff;border-radius:999px;padding:1px 9px;font-weight:700" hidden></span></button>
         <button data-tab="complaints">📝 অভিযোগ</button>
         <button data-tab="products">🛍️ পণ্য</button>
         <button data-tab="settings">⚙️ সেটিংস</button>
       </div>
-      <div id="adminTabBody"></div>`;
+      <div id="newOrderAlert"></div><div id="adminTabBody"></div>`;
     $('#annSave').onclick = async () => {
       try {
         await api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify({ announcement: $('#annInput').value }) });
@@ -680,9 +681,51 @@ async function showAdminPanel() {
       adminTab(el.dataset.tab);
     });
     adminTab('orders');
+    startOrderWatch(d.new_orders || 0);
   } catch (e) {
     panel.innerHTML = `<div class="admin-head"><h2>👑 মালিকের প্যানেল — মুদি বন্ধু ঘর</h2></div><div class="result err">${esc(e.message)}</div>`;
   }
+}
+
+let _orderWatchTimer = null, _lastNewOrders = null;
+function beepNewOrder() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.35, 0.7].forEach(t => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; o.type = 'sine';
+      g.gain.setValueAtTime(0.25, ctx.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.3);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.32);
+    });
+  } catch (e) {}
+  if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+}
+function showNewOrderAlert(n) {
+  const badge = $('#newOrderBadge'), box = $('#newOrderAlert');
+  if (badge) { badge.hidden = !n; badge.textContent = bn(n); }
+  if (box) box.innerHTML = n ? `<div style="background:#e53935;color:#fff;border-radius:14px;padding:14px;margin:10px 0;font-size:19px;font-weight:700;text-align:center">🔔 ${bn(n)}টি নতুন অর্ডার এসেছে! নিচের অর্ডার তালিকায় নাম, মোবাইল আর ঠিকানা দেখুন।</div>` : '';
+  document.title = n ? `(${bn(n)}) নতুন অর্ডার — মুদি বন্ধু ঘর` : 'মুদি বন্ধু ঘর';
+}
+function startOrderWatch(initial) {
+  _lastNewOrders = initial;
+  showNewOrderAlert(initial);
+  clearInterval(_orderWatchTimer);
+  _orderWatchTimer = setInterval(async () => {
+    if (!isAdmin) { clearInterval(_orderWatchTimer); return; }
+    try {
+      const d = await api('/api/admin/dashboard');
+      const n = d.new_orders || 0;
+      if (_lastNewOrders !== null && n > _lastNewOrders) {
+        beepNewOrder();
+        toast('🔔 নতুন অর্ডার এসেছে!', 8000);
+        adminTab('orders');
+      }
+      _lastNewOrders = n;
+      showNewOrderAlert(n);
+    } catch (e) {}
+  }, 20000);
 }
 async function adminTab(tab) {
   const body = $('#adminTabBody'); if (!body) return;
@@ -933,7 +976,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v41';
+const APP_VERSION = 'v42';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
