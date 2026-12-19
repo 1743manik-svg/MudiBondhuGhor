@@ -276,7 +276,7 @@ function priceHtml(p) {
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=50'],['লবণ','/products/salt.jpg?v=50'],['ডিম','/products/eggs.jpg?v=50'],['দুধ','/products/milk.jpg?v=50'],['সাবান','/products/soap.jpg?v=50']];
+  const map=[['চিনি','/products/sugar.jpg?v=51'],['লবণ','/products/salt.jpg?v=51'],['ডিম','/products/eggs.jpg?v=51'],['দুধ','/products/milk.jpg?v=51'],['সাবান','/products/soap.jpg?v=51']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
@@ -674,6 +674,23 @@ async function openAdminLogin(known) {
     };
   }
 }
+
+/* মালিক প্যানেল থেকে বের হলেই অটো-লক: আবার ঢুকতে পাসওয়ার্ড লাগবে */
+function lockAdminNow() {
+  if (!isAdmin) return;
+  isAdmin = false;
+  try { navigator.sendBeacon('/api/admin/logout', new Blob(['{}'], { type: 'application/json' })); } catch (e) {}
+  fetch('/api/admin/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true }).catch(() => {});
+}
+if (isAdminPage) {
+  window.addEventListener('pagehide', lockAdminNow);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') lockAdminNow();
+  });
+}
+document.addEventListener('click', e => {
+  if (e.target.closest && e.target.closest('.back-shop')) lockAdminNow();
+});
 async function showAdminPanel() {
   const panel = $('#adminPanel'); panel.hidden = false;
   panel.innerHTML = '<div class="admin-head"><h2>👑 মালিকের প্যানেল — মুদি বন্ধু ঘর</h2><p>লোড হচ্ছে…</p></div>';
@@ -1057,7 +1074,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v50';
+const APP_VERSION = 'v51';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');

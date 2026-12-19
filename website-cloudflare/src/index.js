@@ -470,6 +470,17 @@ async function ensureInit(db){
       db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_categories_20261219','1')"),
     ]);
   }
+  const seededNew=await one(db,"SELECT value FROM settings WHERE key='seed_products_20261219'").catch(()=>null);
+  if(!seededNew){
+    await db.batch([
+      db.prepare("INSERT INTO products(name,category_id,description,sale_price,cost_price,offer_price,stock,unit,image_url,is_sample,active) SELECT 'জিরা',(SELECT id FROM categories WHERE name='ডাল ও মশলা'),'নমুনা দাম — মালিক আসল দাম বসাবেন।',120,0,NULL,20,'১০০ গ্রাম','/products/jira.jpg?v=51',1,1 WHERE NOT EXISTS(SELECT 1 FROM products WHERE name='জিরা')"),
+      db.prepare("INSERT INTO products(name,category_id,description,sale_price,cost_price,offer_price,stock,unit,image_url,is_sample,active) SELECT 'অ্যাক্টিভ প্রিমিয়াম আটা ১ কেজি',(SELECT id FROM categories WHERE name='চাল / আটা'),'নমুনা দাম — মালিক আসল দাম বসাবেন।',65,0,NULL,20,'প্যাকেট','/products/atta.jpg?v=51',1,1 WHERE NOT EXISTS(SELECT 1 FROM products WHERE name='অ্যাক্টিভ প্রিমিয়াম আটা ১ কেজি')"),
+      db.prepare("INSERT INTO products(name,category_id,description,sale_price,cost_price,offer_price,stock,unit,image_url,is_sample,active) SELECT 'মুড়ি',(SELECT id FROM categories WHERE name='বেকারি ও স্ন্যাক্স'),'নমুনা দাম — মালিক আসল দাম বসাবেন।',60,0,NULL,20,'৫০০ গ্রাম','/products/muri.jpg?v=51',1,1 WHERE NOT EXISTS(SELECT 1 FROM products WHERE name='মুড়ি')"),
+      db.prepare("INSERT INTO products(name,category_id,description,sale_price,cost_price,offer_price,stock,unit,image_url,is_sample,active) SELECT 'মসুরির ডাল',(SELECT id FROM categories WHERE name='ডাল ও মশলা'),'নমুনা দাম — মালিক আসল দাম বসাবেন।',140,0,NULL,20,'১ কেজি','/products/mosur-dal.jpg?v=51',1,1 WHERE NOT EXISTS(SELECT 1 FROM products WHERE name='মসুরির ডাল')"),
+      db.prepare("INSERT INTO products(name,category_id,description,sale_price,cost_price,offer_price,stock,unit,image_url,is_sample,active) SELECT 'চিনিগুঁড়া পোলাও চাল',(SELECT id FROM categories WHERE name='চাল / আটা'),'নমুনা দাম — মালিক আসল দাম বসাবেন।',160,0,NULL,20,'১ কেজি','/products/chinigura-chal.jpg?v=51',1,1 WHERE NOT EXISTS(SELECT 1 FROM products WHERE name='চিনিগুঁড়া পোলাও চাল')"),
+      db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_products_20261219','1')"),
+    ]);
+  }
   initDone=true;
 }
 
