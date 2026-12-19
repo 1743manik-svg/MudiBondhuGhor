@@ -661,9 +661,47 @@ export default {
         return json({ reply: await assistant(db, body.message) });
       }
 
+      /* ---------- WebAuthn / ফিঙ্গারপ্রিন্ট (passkey) ---------- */
+const b64uToBytes = s => { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+const bytesToB64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function cborDecode(buf, off = 0) {
+  const b = buf[off]; const major = b >> 5; let len = b & 31; off++;
+  if (len === 24) { len = buf[off]; off++; }
+  else if (len === 25) { len = (buf[off] << 8) | buf[off + 1]; off += 2; }
+  else if (len === 26) { len = buf[off] * 16777216 + (buf[off + 1] << 16) + (buf[off + 2] << 8) + buf[off + 3]; off += 4; }
+  if (major === 0) return [len, off];
+  if (major === 1) return [-1 - len, off];
+  if (major === 2) return [buf.slice(off, off + len), off + len];
+  if (major === 3) return [new TextDecoder().decode(buf.slice(off, off + len)), off + len];
+  if (major === 4) { const a = []; for (let i = 0; i < len; i++) { const [v, o] = cborDecode(buf, off); a.push(v); off = o; } return [a, off]; }
+  if (major === 5) { const m = new Map(); for (let i = 0; i < len; i++) { const [k, o1] = cborDecode(buf, off); const [v, o2] = cborDecode(buf, o1); m.set(k, v); off = o2; } return [m, off]; }
+  return [null, off];
+}
+async function waChallenge(db) {
+  const ch = bytesToB64u(crypto.getRandomValues(new Uint8Array(32)));
+  await run(db, "INSERT INTO settings(key,value) VALUES('webauthn_challenge',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    JSON.stringify({ ch, exp: Date.now() + 5 * 60 * 1000 }));
+  return ch;
+}
+async function waCheckChallenge(db, clientDataJSON) {
+  const cd = JSON.parse(new TextDecoder().decode(clientDataJSON));
+  const row = await one(db, "SELECT value FROM settings WHERE key='webauthn_challenge'");
+  if (!row) return false;
+  const saved = JSON.parse(row.value);
+  await run(db, "DELETE FROM settings WHERE key='webauthn_challenge'");
+  return saved.exp > Date.now() && cd.challenge === saved.ch;
+}
+function derToRaw(der) {
+  let off = 2; if (der[1] & 0x80) off = 2 + (der[1] & 0x7f);
+  const readInt = () => { const l = der[off + 1]; let v = der.slice(off + 2, off + 2 + l); off += 2 + l; while (v.length > 32) v = v.slice(1); const out = new Uint8Array(32); out.set(v, 32 - v.length); return out; };
+  const r = readInt(); const s = readInt();
+  const raw = new Uint8Array(64); raw.set(r); raw.set(s, 32); return raw;
+}
       // ---- admin auth ----
-      if (p === '/api/admin/status' && method === 'GET')
-        return json({ setup_needed: !(await adminExists(env)), logged_in: !!admin, username: admin ? admin.username : null });
+      if (p === '/api/admin/status' && method === 'GET') {
+        const pk = await one(db, "SELECT value FROM settings WHERE key='webauthn_cred'").catch(() => null);
+        return json({ setup_needed: !(await adminExists(env)), logged_in: !!admin, username: admin ? admin.username : null, has_passkey: !!pk });
+      }
       if (p === '/api/admin/setup' && method === 'POST') {
         if (await adminExists(env)) return err('অ্যাডমিন ইতিমধ্যে তৈরি — লগইন করুন');
         if (String(body.password || '').length < 8) return err('পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের দিন');
@@ -693,6 +731,60 @@ export default {
         const t = cookies(req).session;
         if (t) await run(db, 'DELETE FROM sessions WHERE token=?', t);
         return json({ ok: true }, { 'Set-Cookie': 'session=; HttpOnly; Path=/; Max-Age=0' });
+      }
+
+      if (p === '/api/admin/passkey/register-options' && method === 'POST') {
+        if (!admin) return err('আগে পাসওয়ার্ড দিয়ে লগইন করুন', 401);
+        return json({ challenge: await waChallenge(db), rp: { name: 'মুদি বন্ধু ঘর' },
+          user: { id: bytesToB64u(new TextEncoder().encode('owner')), name: 'owner', displayName: 'মালিক' },
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+          authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+          timeout: 60000, attestation: 'none' });
+      }
+      if (p === '/api/admin/passkey/register' && method === 'POST') {
+        if (!admin) return err('আগে পাসওয়ার্ড দিয়ে লগইন করুন', 401);
+        const att = b64uToBytes(body.attestationObject || '');
+        const cdj = b64uToBytes(body.clientDataJSON || '');
+        if (!(await waCheckChallenge(db, cdj))) return err('সময় শেষ — আবার চেষ্টা করুন', 400);
+        const [obj] = cborDecode(att);
+        const authData = obj.get('authData');
+        const credIdLen = (authData[53] << 8) | authData[54];
+        const credId = authData.slice(55, 55 + credIdLen);
+        const [cose] = cborDecode(authData, 55 + credIdLen);
+        const x = cose.get(-2), y = cose.get(-3);
+        if (!x || !y) return err('ফিঙ্গারপ্রিন্ট সেট করা যায়নি', 400);
+        await run(db, "INSERT INTO settings(key,value) VALUES('webauthn_cred',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+          JSON.stringify({ id: bytesToB64u(credId), x: bytesToB64u(x), y: bytesToB64u(y) }));
+        await audit(db, admin.username, 'passkey_register', '');
+        return json({ ok: true });
+      }
+      if (p === '/api/admin/passkey/login-options' && method === 'POST') {
+        const row = await one(db, "SELECT value FROM settings WHERE key='webauthn_cred'");
+        if (!row) return err('ফিঙ্গারপ্রিন্ট চালু করা নেই', 404);
+        const cred = JSON.parse(row.value);
+        return json({ challenge: await waChallenge(db), timeout: 60000, userVerification: 'required',
+          allowCredentials: [{ type: 'public-key', id: cred.id }] });
+      }
+      if (p === '/api/admin/passkey/login' && method === 'POST') {
+        const row = await one(db, "SELECT value FROM settings WHERE key='webauthn_cred'");
+        if (!row) return err('ফিঙ্গারপ্রিন্ট চালু করা নেই', 404);
+        const cred = JSON.parse(row.value);
+        if (body.id !== cred.id) return err('এই ফিঙ্গারপ্রিন্ট মিলছে না', 401);
+        const cdj = b64uToBytes(body.clientDataJSON || '');
+        if (!(await waCheckChallenge(db, cdj))) return err('সময় শেষ — আবার চেষ্টা করুন', 400);
+        const authData = b64uToBytes(body.authenticatorData || '');
+        const sig = derToRaw(b64uToBytes(body.signature || ''));
+        const cdHash = new Uint8Array(await crypto.subtle.digest('SHA-256', cdj));
+        const signed = new Uint8Array(authData.length + cdHash.length);
+        signed.set(authData); signed.set(cdHash, authData.length);
+        const key = await crypto.subtle.importKey('jwk',
+          { kty: 'EC', crv: 'P-256', x: cred.x, y: cred.y }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+        const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, sig, signed);
+        if (!ok) return err('ফিঙ্গারপ্রিন্ট মিলছে না', 401);
+        const token = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+        await run(db, 'INSERT INTO sessions(token,admin_id,expires) VALUES(?,?,?)', token, 0, Date.now() + 7 * 24 * 3600 * 1000);
+        await audit(db, 'owner', 'passkey_login', '');
+        return json({ ok: true }, { 'Set-Cookie': `session=${token}; HttpOnly; Path=/; SameSite=Lax; Secure; Max-Age=${7 * 24 * 3600}` });
       }
       // ---- admin API (login required) ----
       if (p.startsWith('/api/admin/')) {

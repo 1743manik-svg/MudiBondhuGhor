@@ -276,7 +276,7 @@ function priceHtml(p) {
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=51'],['লবণ','/products/salt.jpg?v=51'],['ডিম','/products/eggs.jpg?v=51'],['দুধ','/products/milk.jpg?v=51'],['সাবান','/products/soap.jpg?v=51']];
+  const map=[['চিনি','/products/sugar.jpg?v=52'],['লবণ','/products/salt.jpg?v=52'],['ডিম','/products/eggs.jpg?v=52'],['দুধ','/products/milk.jpg?v=52'],['সাবান','/products/soap.jpg?v=52']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
@@ -659,11 +659,14 @@ async function openAdminLogin(known) {
         <input id="admUser" value="admin" placeholder="ইউজারনেম">
         <input id="admPass" type="password" placeholder="পাসওয়ার্ড">
       </div>
+      ${s.has_passkey ? '<button class="big-btn green" id="admFingerBtn" style="width:100%;margin-bottom:10px;font-size:19px">👆 ফিঙ্গারপ্রিন্ট দিয়ে ঢুকুন</button>' : ''}
       <div class="row-btns">
         <button class="big-btn green" id="admLoginBtn">লগইন করুন</button>
         <button class="big-btn" id="admCancel" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
       </div><div id="admMsg"></div>`);
     $('#admCancel').onclick = () => { if (isAdminPage) location.href = '/'; else closeModal(); };
+    const fsb = document.getElementById('fingerSetupBtn'); if (fsb) fsb.onclick = fingerprintRegister;
+    const fb = $('#admFingerBtn'); if (fb) fb.onclick = fingerprintLogin;
     $('#admLoginBtn').onclick = async () => {
       try {
         await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ username: $('#admUser').value, password: $('#admPass').value }) });
@@ -689,8 +692,41 @@ if (isAdminPage) {
   });
 }
 document.addEventListener('click', e => {
+  if (e.target.id === 'fingerSetupBtn') { fingerprintRegister(); return; }
   if (e.target.closest && e.target.closest('.back-shop')) lockAdminNow();
 });
+
+/* ---------- ফিঙ্গারপ্রিন্ট লগইন ---------- */
+const b64uBuf = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer; };
+const bufB64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function fingerprintRegister() {
+  try {
+    if (!window.PublicKeyCredential) { toast('এই ব্রাউজারে ফিঙ্গারপ্রিন্ট চলবে না — Chrome দিয়ে খুলুন'); return; }
+    const o = await api('/api/admin/passkey/register-options', { method: 'POST', body: '{}' });
+    o.challenge = b64uBuf(o.challenge); o.user.id = b64uBuf(o.user.id);
+    const cred = await navigator.credentials.create({ publicKey: o });
+    await api('/api/admin/passkey/register', { method: 'POST', body: JSON.stringify({
+      id: cred.id, attestationObject: bufB64u(cred.response.attestationObject),
+      clientDataJSON: bufB64u(cred.response.clientDataJSON) }) });
+    toast('✅ ফিঙ্গারপ্রিন্ট চালু হয়েছে! এখন থেকে আঙুল দিয়েই ঢুকতে পারবেন');
+  } catch (e) { toast('ফিঙ্গারপ্রিন্ট চালু হয়নি: ' + (e.message || e)); }
+}
+async function fingerprintLogin() {
+  try {
+    if (!window.PublicKeyCredential) { toast('এই ব্রাউজারে ফিঙ্গারপ্রিন্ট চলবে না — Chrome দিয়ে খুলুন, অথবা পাসওয়ার্ড দিন'); return; }
+    const o = await api('/api/admin/passkey/login-options', { method: 'POST', body: '{}' });
+    o.challenge = b64uBuf(o.challenge);
+    o.allowCredentials = o.allowCredentials.map(c => ({ ...c, id: b64uBuf(c.id) }));
+    const cred = await navigator.credentials.get({ publicKey: o });
+    await api('/api/admin/passkey/login', { method: 'POST', body: JSON.stringify({
+      id: cred.id, authenticatorData: bufB64u(cred.response.authenticatorData),
+      clientDataJSON: bufB64u(cred.response.clientDataJSON),
+      signature: bufB64u(cred.response.signature) }) });
+    await refreshAdminStatus(); closeAdminLogin(); renderProducts();
+    toast('✅ ফিঙ্গারপ্রিন্টে লগইন হয়েছে');
+    showAdminPanel();
+  } catch (e) { toast('ফিঙ্গারপ্রিন্ট মেলেনি — পাসওয়ার্ড দিয়ে ঢুকুন'); }
+}
 async function showAdminPanel() {
   const panel = $('#adminPanel'); panel.hidden = false;
   panel.innerHTML = '<div class="admin-head"><h2>👑 মালিকের প্যানেল — মুদি বন্ধু ঘর</h2><p>লোড হচ্ছে…</p></div>';
@@ -706,7 +742,7 @@ async function showAdminPanel() {
     panel.innerHTML = `
       <div class="admin-head"><h2>👑 মালিকের প্যানেল — মুদি বন্ধু ঘর</h2>
       <p>লগইন: ${esc(adminName)} • পণ্য, দাম, ছবি, স্টক, অফার — সব এখান থেকে বদলান। কাস্টমার এই পেজের তথ্য দেখতে পায় না।</p>
-      <a class="back-shop" href="/">🏪 দোকান দেখুন</a></div>
+      <a class="back-shop" href="/">🏪 দোকান দেখুন</a> <button class="back-shop" id="fingerSetupBtn" style="border:0;cursor:pointer">👆 ফিঙ্গারপ্রিন্ট চালু করুন</button></div>
       <div class="stat-grid">
         <div class="stat"><b>${bn(d.today_orders)}</b>আজকের অর্ডার</div>
         <div class="stat"><b>${tk(d.today_sales)}</b>আজকের বিক্রি</div>
@@ -1074,7 +1110,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v51';
+const APP_VERSION = 'v52';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
