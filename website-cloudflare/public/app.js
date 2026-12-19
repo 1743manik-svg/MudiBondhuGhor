@@ -276,7 +276,7 @@ function priceHtml(p) {
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=42'],['লবণ','/products/salt.jpg?v=42'],['ডিম','/products/eggs.jpg?v=42'],['দুধ','/products/milk.jpg?v=42'],['সাবান','/products/soap.jpg?v=42']];
+  const map=[['চিনি','/products/sugar.jpg?v=43'],['লবণ','/products/salt.jpg?v=43'],['ডিম','/products/eggs.jpg?v=43'],['দুধ','/products/milk.jpg?v=43'],['সাবান','/products/soap.jpg?v=43']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
@@ -471,6 +471,16 @@ $('#coPayment').onchange = e => { $('#txnBox').hidden = e.target.value === 'COD'
 $('#placeOrderBtn').onclick = async () => {
   const ids = Object.keys(cart).filter(id => cart[id] > 0);
   if (!ids.length) return toast('কার্ট খালি');
+  const nameV = $('#coName').value.trim(), mobileV = $('#coMobile').value.replace(/\D/g, ''), addressV = $('#coAddress').value.trim();
+  const missing = !nameV ? ['#coName', '⚠️ আপনার নাম লিখুন — নাম ছাড়া অর্ডার হবে না']
+    : !/^01[3-9]\d{8}$/.test(mobileV) ? ['#coMobile', '⚠️ সঠিক ১১ সংখ্যার মোবাইল নম্বর লিখুন — নম্বর ছাড়া অর্ডার হবে না']
+    : addressV.length < 5 ? ['#coAddress', '⚠️ সম্পূর্ণ ঠিকানা লিখুন — ঠিকানা ছাড়া অর্ডার হবে না'] : null;
+  ['#coName', '#coMobile', '#coAddress'].forEach(s => { const el = $(s); if (el) el.style.border = ''; });
+  if (missing) {
+    const el = $(missing[0]);
+    if (el) { el.style.border = '3px solid #e53935'; el.focus(); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    return toast(missing[1], 5000);
+  }
   const btn = $('#placeOrderBtn'); btn.disabled = true; btn.textContent = 'অর্ডার পাঠানো হচ্ছে…';
   try {
     const r = await api('/api/orders', {
@@ -976,7 +986,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v42';
+const APP_VERSION = 'v43';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
