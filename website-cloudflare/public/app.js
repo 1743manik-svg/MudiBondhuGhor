@@ -276,7 +276,7 @@ function priceHtml(p) {
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=44'],['লবণ','/products/salt.jpg?v=44'],['ডিম','/products/eggs.jpg?v=44'],['দুধ','/products/milk.jpg?v=44'],['সাবান','/products/soap.jpg?v=44']];
+  const map=[['চিনি','/products/sugar.jpg?v=45'],['লবণ','/products/salt.jpg?v=45'],['ডিম','/products/eggs.jpg?v=45'],['দুধ','/products/milk.jpg?v=45'],['সাবান','/products/soap.jpg?v=45']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
@@ -999,7 +999,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v44';
+const APP_VERSION = 'v45';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
@@ -1066,12 +1066,18 @@ function showUpdate(worker) {
   if (updateBtn) updateBtn.hidden = false;
   if (updateBar) updateBar.hidden = false;
   setAppStatus('🔄 নতুন আপডেট এসেছে');
-  const fresh = Date.now() - pageOpenedAt < 5000 && !userTouched;
-  let autoDone = false;
-  try { autoDone = !!sessionStorage.getItem('mbg_auto_update'); } catch (e) {}
-  if (fresh && !autoDone) {
-    try { sessionStorage.setItem('mbg_auto_update', '1'); } catch (e) {}
-    applyUpdate();
+  if (!window.__updatePopupShown) {
+    window.__updatePopupShown = true;
+    openModal(`
+      <div style="text-align:center">
+        <div style="font-size:56px">🔄</div>
+        <h2>নতুন আপডেট এসেছে!</h2>
+        <p>অ্যাপের নতুন সংস্করণ তৈরি। এখনই আপডেট করলে সব নতুন সুবিধা পাবেন।</p>
+        <button class="big-btn amber-btn" id="updateNowBtn" type="button">✅ এখনই আপডেট করুন</button>
+        <button class="big-btn" id="updateLaterBtn" type="button" style="background:#ecfdf5;color:var(--emerald-dark)">পরে করব</button>
+      </div>`);
+    const nb = $('#updateNowBtn'); if (nb) nb.onclick = applyUpdate;
+    const lb = $('#updateLaterBtn'); if (lb) lb.onclick = closeModal;
   }
 }
 if (updateBtn) updateBtn.onclick = applyUpdate;
@@ -1100,7 +1106,7 @@ if ('serviceWorker' in navigator) {
       });
     });
     checkForUpdate();                                    // খোলার সময়ই খোঁজ
-    setInterval(checkForUpdate, 30 * 60 * 1000);         // প্রতি ৩০ মিনিটে
+    setInterval(checkForUpdate, 5 * 60 * 1000);         // প্রতি ৩০ মিনিটে
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') checkForUpdate();
     });
