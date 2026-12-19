@@ -276,7 +276,7 @@ function priceHtml(p) {
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=52'],['লবণ','/products/salt.jpg?v=52'],['ডিম','/products/eggs.jpg?v=52'],['দুধ','/products/milk.jpg?v=52'],['সাবান','/products/soap.jpg?v=52']];
+  const map=[['চিনি','/products/sugar.jpg?v=53'],['লবণ','/products/salt.jpg?v=53'],['ডিম','/products/eggs.jpg?v=53'],['দুধ','/products/milk.jpg?v=53'],['সাবান','/products/soap.jpg?v=53']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
@@ -648,7 +648,7 @@ async function openAdminLogin(known) {
         await api('/api/admin/setup', { method: 'POST', body: JSON.stringify({ username: $('#admUser').value, password: $('#admPass').value }) });
         await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ username: $('#admUser').value, password: $('#admPass').value }) });
         await refreshAdminStatus(); closeAdminLogin(); renderProducts();
-        toast('✅ অ্যাডমিন তৈরি ও লগইন হয়েছে');
+        try{sessionStorage.setItem('mbg_unlocked','1');}catch(e){} toast('✅ অ্যাডমিন তৈরি ও লগইন হয়েছে');
         showAdminPanel();
       } catch (e) { showResult($('#admMsg'), esc(e.message), true); }
     };
@@ -671,7 +671,7 @@ async function openAdminLogin(known) {
       try {
         await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ username: $('#admUser').value, password: $('#admPass').value }) });
         await refreshAdminStatus(); closeAdminLogin(); renderProducts();
-        toast('✅ লগইন হয়েছে');
+        try{sessionStorage.setItem('mbg_unlocked','1');}catch(e){} toast('✅ লগইন হয়েছে');
         showAdminPanel();
       } catch (e) { showResult($('#admMsg'), esc(e.message), true); }
     };
@@ -680,7 +680,8 @@ async function openAdminLogin(known) {
 
 /* মালিক প্যানেল থেকে বের হলেই অটো-লক: আবার ঢুকতে পাসওয়ার্ড লাগবে */
 function lockAdminNow() {
-  if (!isAdmin) return;
+  try { sessionStorage.removeItem('mbg_unlocked'); } catch (e) {}
+  if (!isAdmin && !isAdminPage) return;
   isAdmin = false;
   try { navigator.sendBeacon('/api/admin/logout', new Blob(['{}'], { type: 'application/json' })); } catch (e) {}
   fetch('/api/admin/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true }).catch(() => {});
@@ -723,7 +724,7 @@ async function fingerprintLogin() {
       clientDataJSON: bufB64u(cred.response.clientDataJSON),
       signature: bufB64u(cred.response.signature) }) });
     await refreshAdminStatus(); closeAdminLogin(); renderProducts();
-    toast('✅ ফিঙ্গারপ্রিন্টে লগইন হয়েছে');
+    try{sessionStorage.setItem('mbg_unlocked','1');}catch(e){} toast('✅ ফিঙ্গারপ্রিন্টে লগইন হয়েছে');
     showAdminPanel();
   } catch (e) { toast('ফিঙ্গারপ্রিন্ট মেলেনি — পাসওয়ার্ড দিয়ে ঢুকুন'); }
 }
@@ -1110,7 +1111,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v52';
+const APP_VERSION = 'v53';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
@@ -1234,8 +1235,14 @@ if ('serviceWorker' in navigator) {
   }
   try {
     await loadShop();
-    const s = await refreshAdminStatus();
+    let s = await refreshAdminStatus();
     if (isAdminPage) {
+      let unlocked = false;
+      try { unlocked = sessionStorage.getItem('mbg_unlocked') === '1'; } catch (e) {}
+      if (isAdmin && !unlocked) {
+        await api('/api/admin/logout', { method: 'POST', body: '{}' }).catch(() => {});
+        s = await refreshAdminStatus();
+      }
       if (isAdmin) showAdminPanel(); else openAdminLogin(s);
     } else {
       await loadProducts();
