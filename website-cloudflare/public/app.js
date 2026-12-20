@@ -276,7 +276,7 @@ function priceHtml(p) {
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=54'],['লবণ','/products/salt.jpg?v=54'],['ডিম','/products/eggs.jpg?v=54'],['দুধ','/products/milk.jpg?v=54'],['সাবান','/products/soap.jpg?v=54']];
+  const map=[['চিনি','/products/sugar.jpg?v=55'],['লবণ','/products/salt.jpg?v=55'],['ডিম','/products/eggs.jpg?v=55'],['দুধ','/products/milk.jpg?v=55'],['সাবান','/products/soap.jpg?v=55']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
@@ -688,9 +688,6 @@ function lockAdminNow() {
 }
 if (isAdminPage) {
   window.addEventListener('pagehide', lockAdminNow);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') lockAdminNow();
-  });
 }
 document.addEventListener('click', e => {
   if (e.target.id === 'fingerSetupBtn') { fingerprintRegister(); return; }
@@ -1111,7 +1108,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v54';
+const APP_VERSION = 'v55';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
