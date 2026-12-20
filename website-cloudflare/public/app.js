@@ -276,7 +276,7 @@ function priceHtml(p) {
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=57'],['লবণ','/products/salt.jpg?v=57'],['ডিম','/products/eggs.jpg?v=57'],['দুধ','/products/milk.jpg?v=57'],['সাবান','/products/soap.jpg?v=57']];
+  const map=[['চিনি','/products/sugar.jpg?v=58'],['লবণ','/products/salt.jpg?v=58'],['ডিম','/products/eggs.jpg?v=58'],['দুধ','/products/milk.jpg?v=58'],['সাবান','/products/soap.jpg?v=58']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
@@ -298,7 +298,7 @@ function productCard(p) {
       ${priceHtml(p)}
       <div class="pstock${p.stock <= 0 ? ' out' : (p.stock <= 5 ? ' low' : '')}">${p.stock > 0 ? (p.stock <= 5 ? `⚠️ স্টক কম: মাত্র ${bn(p.stock)} ${esc(p.unit || '')}` : `✅ স্টক আছে (${bn(p.stock)} ${esc(p.unit || '')})`) : 'স্টক শেষ'}</div>
       <button class="add-btn" data-add="${p.id}" ${p.stock <= 0 ? 'disabled' : ''}>🧺 কার্টে যোগ করুন</button>
-      ${isAdmin ? `<button class="edit-btn" data-edit="${p.id}">✏️ এডিট</button>` : ''}
+      <button class="edit-btn" data-edit="${p.id}">✏️ এডিট</button>
     </div>
   </div>`;
 }
@@ -330,7 +330,7 @@ function renderProducts() {
     })();
   }
   if (emptySlot) { const g=document.createElement('div'); g.className='grid'; g.innerHTML=emptySlot; box.appendChild(g); const sl=$('#addSlot'); if(sl) sl.onclick=()=>openProductEditor(null); }
-  box.querySelectorAll('[data-edit]').forEach(el => el.onclick = async e => { e.stopPropagation(); try { const r = await api('/api/admin/products/' + el.dataset.edit); openProductEditor(r.item); } catch(err){ toast(err.message); } });
+  box.querySelectorAll('[data-edit]').forEach(el => el.onclick = async e => { e.stopPropagation(); if (!isAdmin) { toast('মালিকের পাসওয়ার্ড দিন'); openAdminLogin(); return; } try { const r = await api('/api/admin/products/' + el.dataset.edit); openProductEditor(r.item); } catch(err){ toast(err.message); } });
   box.querySelectorAll('[data-add]').forEach(el => el.onclick = e => { e.stopPropagation(); addToCart(+el.dataset.add); });
   box.querySelectorAll('.pcard').forEach(el => el.onclick = () =>
     openProductDetail(products.find(p => p.id === +el.dataset.pid)));
@@ -1107,7 +1107,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v57';
+const APP_VERSION = 'v58';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
