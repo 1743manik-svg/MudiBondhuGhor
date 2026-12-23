@@ -481,6 +481,13 @@ async function ensureInit(db){
       db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_products_20261219','1')"),
     ]);
   }
+  const seededBulb=await one(db,"SELECT value FROM settings WHERE key='seed_bulb_20261223'").catch(()=>null);
+  if(!seededBulb){
+    await db.batch([
+      db.prepare("INSERT INTO products(name,category_id,description,sale_price,cost_price,offer_price,stock,unit,image_url,is_sample,active) SELECT 'BRIGHT FIT LED বাল্ব',(SELECT id FROM categories WHERE name='অন্যান্য'),'উজ্জ্বল আলো, দীর্ঘস্থায়ী ভরসা। ৬ মাসের ওয়ারেন্টি।',100,0,NULL,20,'টি','/products/bright-fit-bulb.jpg?v=59',0,1 WHERE NOT EXISTS(SELECT 1 FROM products WHERE name='BRIGHT FIT LED বাল্ব')"),
+      db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_bulb_20261223','1')"),
+    ]);
+  }
   initDone=true;
 }
 
