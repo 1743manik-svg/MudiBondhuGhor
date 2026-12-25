@@ -311,7 +311,7 @@ function productCard(p) {
       ${priceHtml(p)}
       <div class="pstock${totalStock <= 0 ? ' out' : (totalStock <= 5 ? ' low' : '')}">${totalStock > 0 ? (totalStock <= 5 ? `⚠️ স্টক কম: মাত্র ${bn(totalStock)}` : `✅ স্টক আছে (${bn(totalStock)})`) : 'স্টক শেষ'}</div>
       <button class="add-btn" data-add="${p.id}" ${totalStock <= 0 ? 'disabled' : ''}>🧺 কার্টে যোগ করুন</button>
-      ${isAdmin ? `<button class="edit-btn" data-edit="${p.id}">✏️ এডিট</button>` : ''}
+      <button class="edit-btn" data-edit="${p.id}">✏️ এডিট</button>
     </div>
   </div>`;
 }
@@ -1250,7 +1250,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v61';
+const APP_VERSION = 'v62';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
