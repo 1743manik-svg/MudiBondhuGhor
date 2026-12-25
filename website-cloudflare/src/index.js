@@ -405,6 +405,8 @@ async function ensureInit(db){
   // media_chunks আলাদাভাবে সবসময় নিশ্চিত করা হয় — লাইভ DB-তে products টেবিল
   // আগে থেকেই আছে, তাই শুধু INIT_STMTS-এ রাখলে নতুন টেবিল তৈরি হতো না।
   await run(db, 'CREATE TABLE IF NOT EXISTS media_chunks(id TEXT NOT NULL,seq INTEGER NOT NULL,data TEXT NOT NULL,mime TEXT NOT NULL,total INTEGER NOT NULL,PRIMARY KEY(id,seq))');
+  // v61 হোম ডেলিভারি রিভিউ — idempotent migration
+  await run(db, "CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,stars INTEGER NOT NULL,message TEXT NOT NULL,ip_hash TEXT DEFAULT '',created_at TEXT DEFAULT CURRENT_TIMESTAMP)");
   const row=await one(db,"SELECT name FROM sqlite_master WHERE type='table' AND name='products'").catch(()=>null);
   if (row) { // v60 variants migration — idempotent, পুরনো তথ্য অপরিবর্তিত
     const pc = await all(db, 'PRAGMA table_info(products)').catch(() => []);
@@ -705,6 +707,30 @@ export default {
         if (!c) return err('অভিযোগ পাওয়া যায়নি', 404);
         return json({ complaint: c });
       }
+      // ---- হোম ডেলিভারি সেবার রিভিউ (খোলা, সবাই দেখতে ও লিখতে পারবে) ----
+      if (p === '/api/reviews' && method === 'GET') {
+        const agg = await one(db, 'SELECT COUNT(*) total, COALESCE(AVG(stars),0) avg FROM reviews');
+        const reviews = await all(db, 'SELECT id,name,stars,message,created_at FROM reviews ORDER BY id DESC LIMIT 100');
+        return json({ reviews, total: agg.total, average: Math.round(agg.avg * 10) / 10 });
+      }
+      if (p === '/api/reviews' && method === 'POST') {
+        const name = str(body.name, 60), message = str(body.message, 500), stars = int(body.stars);
+        if (name.length < 2) return err('আপনার নাম লিখুন');
+        if (stars < 1 || stars > 5) return err('কত তারকা দেবেন বেছে নিন (১–৫)');
+        if (message.length < 3) return err('ডেলিভারি পেয়ে কেমন লেগেছে, একটু লিখুন');
+        // স্প্যাম ঠেকাতে: একই ঠিকানা থেকে ঘণ্টায় সর্বোচ্চ ৩টা, একই লেখা বারবার নয়
+        const ip = req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || '';
+        const ipHash = ip ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip)))].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('') : '';
+        if (ipHash) {
+          const recent = await one(db, "SELECT COUNT(*) c FROM reviews WHERE ip_hash=? AND created_at > datetime('now','-1 hour')", ipHash);
+          if (recent.c >= 3) return err('একটু পরে আবার রিভিউ দিন — এক ঘণ্টায় ৩টার বেশি দেওয়া যায় না', 429);
+        }
+        const dup = await one(db, "SELECT id FROM reviews WHERE name=? AND message=? AND created_at > datetime('now','-1 day')", name, message);
+        if (dup) return err('এই রিভিউটা আগেই দেওয়া হয়েছে');
+        const ins = await run(db, 'INSERT INTO reviews(name,stars,message,ip_hash) VALUES(?,?,?,?)', name, stars, message, ipHash);
+        const agg = await one(db, 'SELECT COUNT(*) total, COALESCE(AVG(stars),0) avg FROM reviews');
+        return json({ ok: true, id: ins.meta && ins.meta.last_row_id, total: agg.total, average: Math.round(agg.avg * 10) / 10 }, 201);
+      }
       if (p === '/api/assistant' && method === 'POST') {
         if (!str(body.message)) return err('প্রশ্ন লিখুন');
         return json({ reply: await assistant(db, body.message) });
@@ -838,6 +864,15 @@ function derToRaw(der) {
       // ---- admin API (login required) ----
       if (p.startsWith('/api/admin/')) {
         if (!admin) return err('লগইন প্রয়োজন', 401);
+        const revDel = p.match(/^\/api\/admin\/reviews\/(\d+)$/);
+        if (revDel && method === 'DELETE') {
+          const rev = await one(db, 'SELECT id,name FROM reviews WHERE id=?', int(revDel[1]));
+          if (!rev) return err('রিভিউ পাওয়া যায়নি', 404);
+          await run(db, 'DELETE FROM reviews WHERE id=?', rev.id);
+          await audit(db, admin.username, 'review_delete', '#' + rev.id + ' ' + rev.name);
+          const agg = await one(db, 'SELECT COUNT(*) total, COALESCE(AVG(stars),0) avg FROM reviews');
+          return json({ ok: true, total: agg.total, average: Math.round(agg.avg * 10) / 10 });
+        }
         if (p === '/api/admin/dashboard' && method === 'GET') {
           // Bangladesh time = UTC+6
           const today = await one(db, `SELECT COUNT(*) orders,COALESCE(SUM(total),0) sales FROM orders

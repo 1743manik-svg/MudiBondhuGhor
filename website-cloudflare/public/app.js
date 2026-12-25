@@ -643,6 +643,78 @@ $('#cmpTrackBtn').onclick = async () => {
   } catch (e) { showResult($('#cmpTrackResult'), esc(e.message), true); }
 };
 
+/* ---------- হোম ডেলিভারি রিভিউ ---------- */
+let reviewStars = 5;
+const starText = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+function setReviewBadge(total, average) {
+  const c = $('#reviewCount'); if (c) c.textContent = bn(total || 0);
+  const a = $('#reviewAvg');
+  if (a) a.textContent = total ? `(গড় ${bn(Number(average || 0).toFixed(1))} ★)` : '';
+}
+async function loadReviewBadge() {
+  try { const r = await api('/api/reviews'); setReviewBadge(r.total, r.average); } catch (e) {}
+}
+async function openReviews() {
+  reviewStars = 5;
+  openModal(`<h2>⭐ হোম ডেলিভারি রিভিউ</h2>
+    <p class="hint">ডেলিভারি পেয়ে কেমন লেগেছে, কী উপকার হয়েছে — লিখে যান। সবার রিভিউ এখানে খোলা দেখা যায়।</p>
+    <div class="form-grid">
+      <input id="revName" maxlength="60" placeholder="আপনার নাম *">
+      <div class="star-pick" id="starPick" role="radiogroup" aria-label="কত তারকা দেবেন"></div>
+      <textarea id="revMessage" rows="3" maxlength="500" placeholder="ডেলিভারি সেবা কেমন পেলেন লিখুন *"></textarea>
+    </div>
+    <button class="big-btn green" id="revSubmit">রিভিউ দিন</button>
+    <div id="revResult"></div>
+    <hr>
+    <h3 id="revListTitle">সবার রিভিউ</h3>
+    <div id="revList"><p class="hint">লোড হচ্ছে…</p></div>
+    <button class="big-btn" id="revClose">বন্ধ করুন</button>`);
+  const drawStars = () => {
+    $('#starPick').innerHTML = [1,2,3,4,5].map(n =>
+      `<button type="button" class="star-btn${n <= reviewStars ? ' on' : ''}" data-star="${n}" aria-label="${bn(n)} তারকা">★</button>`).join('')
+      + `<span class="star-label">${bn(reviewStars)} তারকা</span>`;
+    $('#starPick').querySelectorAll('[data-star]').forEach(b => b.onclick = () => { reviewStars = +b.dataset.star; drawStars(); });
+  };
+  drawStars();
+  $('#revClose').onclick = closeModal;
+  const renderList = async () => {
+    try {
+      const r = await api('/api/reviews');
+      setReviewBadge(r.total, r.average);
+      $('#revListTitle').textContent = `সবার রিভিউ (${bn(r.total)}টা${r.total ? ', গড় ' + bn(Number(r.average).toFixed(1)) + ' ★' : ''})`;
+      $('#revList').innerHTML = r.reviews.length ? r.reviews.map(rv => `
+        <div class="review-item">
+          <div class="review-head"><b>${esc(rv.name)}</b><span class="review-stars">${starText(rv.stars)}</span></div>
+          <p>${esc(rv.message)}</p>
+          <small>${esc(String(rv.created_at || '').slice(0, 10))}</small>
+          ${isAdmin ? `<button type="button" class="small-btn review-del" data-rev-del="${rv.id}">🗑️ এই রিভিউ ডিলিট করুন</button>` : ''}
+        </div>`).join('')
+        : '<p class="hint">এখনো কোনো রিভিউ আসেনি। প্রথম রিভিউটা আপনিই দিন!</p>';
+      $('#revList').querySelectorAll('[data-rev-del]').forEach(b => b.onclick = async () => {
+        if (!confirm('এই রিভিউটা ডিলিট করবেন?')) return;
+        try {
+          const d = await api('/api/admin/reviews/' + b.dataset.revDel, { method: 'DELETE' });
+          setReviewBadge(d.total, d.average); toast('✅ রিভিউ ডিলিট হয়েছে'); renderList();
+        } catch (e) { toast(e.message); }
+      });
+    } catch (e) { $('#revList').innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
+  };
+  renderList();
+  $('#revSubmit').onclick = async () => {
+    try {
+      const r = await api('/api/reviews', { method: 'POST', body: JSON.stringify({
+        name: $('#revName').value, stars: reviewStars, message: $('#revMessage').value }) });
+      setReviewBadge(r.total, r.average);
+      showResult($('#revResult'), '✅ ধন্যবাদ! আপনার রিভিউ সবার জন্য দেখা যাচ্ছে।');
+      $('#revMessage').value = '';
+      renderList();
+    } catch (e) { showResult($('#revResult'), esc(e.message), true); }
+  };
+}
+const reviewBarEl = $('#reviewBar');
+if (reviewBarEl) reviewBarEl.onclick = openReviews;
+loadReviewBadge();
+
 /* ---------- মডাল ---------- */
 function openModal(html) { $('#modalBox').classList.remove('detail-page','variant-sheet'); $('#modalBox').innerHTML = html; $('#modalBackdrop').hidden = false; }
 function closeModal() { $('#modalBackdrop').hidden = true; $('#modalBox').classList.remove('detail-page','variant-sheet'); }
@@ -1178,7 +1250,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v60';
+const APP_VERSION = 'v61';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
