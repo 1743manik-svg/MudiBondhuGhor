@@ -644,7 +644,7 @@ $('#cmpTrackBtn').onclick = async () => {
 };
 
 /* ---------- হোম ডেলিভারি রিভিউ ---------- */
-let reviewStars = 5;
+let reviewStars = 0;
 const starText = n => '★'.repeat(n) + '☆'.repeat(5 - n);
 function setReviewBadge(total, average) {
   const c = $('#reviewCount'); if (c) c.textContent = bn(total || 0);
@@ -655,7 +655,7 @@ async function loadReviewBadge() {
   try { const r = await api('/api/reviews'); setReviewBadge(r.total, r.average); } catch (e) {}
 }
 async function openReviews() {
-  reviewStars = 5;
+  reviewStars = 0;
   openModal(`<h2>⭐ হোম ডেলিভারি রিভিউ</h2>
     <p class="hint">ডেলিভারি পেয়ে কেমন লেগেছে, কী উপকার হয়েছে — লিখে যান। সবার রিভিউ এখানে খোলা দেখা যায়।</p>
     <div class="form-grid">
@@ -672,7 +672,7 @@ async function openReviews() {
   const drawStars = () => {
     $('#starPick').innerHTML = [1,2,3,4,5].map(n =>
       `<button type="button" class="star-btn${n <= reviewStars ? ' on' : ''}" data-star="${n}" aria-label="${bn(n)} তারকা">★</button>`).join('')
-      + `<span class="star-label">${bn(reviewStars)} তারকা</span>`;
+      + `<span class="star-label">${reviewStars ? bn(reviewStars) + ' তারকা' : 'তারকায় চাপ দিয়ে বাছুন'}</span>`;
     $('#starPick').querySelectorAll('[data-star]').forEach(b => b.onclick = () => { reviewStars = +b.dataset.star; drawStars(); });
   };
   drawStars();
@@ -701,6 +701,7 @@ async function openReviews() {
   };
   renderList();
   $('#revSubmit').onclick = async () => {
+    if (!reviewStars) { showResult($('#revResult'), 'আগে তারকায় চাপ দিয়ে বাছুন — ১ থেকে ৫, যেটা ইচ্ছা', true); return; }
     try {
       const r = await api('/api/reviews', { method: 'POST', body: JSON.stringify({
         name: $('#revName').value, stars: reviewStars, message: $('#revMessage').value }) });
@@ -1250,7 +1251,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v63';
+const APP_VERSION = 'v64';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
