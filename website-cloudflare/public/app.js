@@ -11,6 +11,18 @@ const STATUS_BN = { new: 'নতুন অর্ডার', accepted: 'অর্
 
 let shop = null, products = [], cart = JSON.parse(localStorage.getItem('mbg_cart') || '{}');
 let activeCat = 0, searchQ = '', isAdmin = false, adminName = '', bannerId = null, sortMode = 'default';
+// পুরনো কার্টের চাবি ছিল শুধু product id — এখন "id:variantIndex"
+cart = Object.fromEntries(Object.entries(cart || {}).map(([k, v]) => [k.includes(':') ? k : k + ':0', v]).filter(([, v]) => v > 0));
+function variantsOf(p) {
+  let v = p && p.variants;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+  if (!Array.isArray(v) || !v.length)
+    v = [{ label: (p && p.unit) || 'টি', sale_price: p ? p.sale_price : 0, offer_price: p ? p.offer_price : null, stock: p ? p.stock : 0 }];
+  return v;
+}
+const varPrice = v => (v.offer_price && v.offer_price > 0 && v.offer_price < v.sale_price) ? v.offer_price : v.sale_price;
+const cartKey = (id, vi) => id + ':' + (vi || 0);
+const parseCartKey = k => { const [id, vi] = String(k).split(':'); return { id: +id, vi: +vi || 0 }; };
 const isAdminPage = location.pathname.includes('panel') || location.pathname === '/admin' || location.pathname === '/admin/' || location.hash === '#admin';
 let bannerTitleText = 'ঘরে বসেই বাজার করুন!', bannerSubtitleText = 'মুদি জিনিস ও গ্যাস সিলিন্ডার — ফ্রী হোম ডেলিভারি (আনসার রোড)';
 
@@ -266,25 +278,26 @@ async function loadProducts() {
   }
 }
 function priceHtml(p) {
-  const offer = p.offer_price && p.offer_price < p.sale_price;
-  const pct = offer ? Math.round((1 - p.offer_price / p.sale_price) * 100) : 0;
+  const v = variantsOf(p)[0];
+  const offer = v.offer_price && v.offer_price < v.sale_price;
+  const pct = offer ? Math.round((1 - v.offer_price / v.sale_price) * 100) : 0;
   return offer
-    ? `<span class="pprice"><b>${tk(p.offer_price)}</b><span class="pdisc">-${bn(pct)}%</span> <s>${tk(p.sale_price)}</s></span>`
-    : `<span class="pprice"><b>${tk(p.sale_price)}</b></span>`;
+    ? `<span class="pprice"><b>${tk(v.offer_price)}</b><span class="pdisc">-${bn(pct)}%</span> <s>${tk(v.sale_price)}</s></span>`
+    : `<span class="pprice"><b>${tk(v.sale_price)}</b></span>`;
 }
 
 // পণ্যের তৈরি ছবি (মালিকের নির্দেশে বসানো) — নিজের ছবি আপলোড করলে সেটাই দেখাবে,
 // শুধু চিনি (id 7)-এর পুরনো ভুল স্ক্রিনশটের বদলে তৈরি ছবি দেখায়।
 function productPhoto(p){
-  const map=[['চিনি','/products/sugar.jpg?v=59'],['লবণ','/products/salt.jpg?v=59'],['ডিম','/products/eggs.jpg?v=59'],['দুধ','/products/milk.jpg?v=59'],['সাবান','/products/soap.jpg?v=59']];
+  const map=[['চিনি','/products/sugar.jpg?v=60'],['লবণ','/products/salt.jpg?v=60'],['ডিম','/products/eggs.jpg?v=60'],['দুধ','/products/milk.jpg?v=60'],['সাবান','/products/soap.jpg?v=60']];
   const hit=map.find(([k])=>(p.name||'').includes(k));
   if(!hit) return p.image_url||'';
   if(p.id===7) return hit[1];
   return p.image_url||hit[1];
 }
 function productCard(p) {
-  const offer = p.offer_price && p.offer_price < p.sale_price;
-  const pct = offer ? Math.round((1 - p.offer_price / p.sale_price) * 100) : 0;
+  const vars = variantsOf(p);
+  const totalStock = vars.reduce((a, v) => a + (v.stock || 0), 0);
   return `<div class="pcard" id="pcard-${p.id}" data-pid="${p.id}">
     <div class="pphoto">
       ${p.is_sample ? '<span class="sample-tag">নমুনা দাম</span>' : ''}
@@ -294,17 +307,17 @@ function productCard(p) {
       <div class="pbadge-row"><span class="free-badge">🚚 ফ্রী ডেলিভারি</span></div>
       <div class="pname">${esc(p.name)}</div>
       ${p.description ? `<div class="pdesc">${esc(p.description)}</div>` : ''}
-      <div class="punit">${esc(p.unit || '')}</div>
+      <div class="punit">${esc(vars.map(v => v.label).join(' • '))}</div>
       ${priceHtml(p)}
-      <div class="pstock${p.stock <= 0 ? ' out' : (p.stock <= 5 ? ' low' : '')}">${p.stock > 0 ? (p.stock <= 5 ? `⚠️ স্টক কম: মাত্র ${bn(p.stock)} ${esc(p.unit || '')}` : `✅ স্টক আছে (${bn(p.stock)} ${esc(p.unit || '')})`) : 'স্টক শেষ'}</div>
-      <button class="add-btn" data-add="${p.id}" ${p.stock <= 0 ? 'disabled' : ''}>🧺 কার্টে যোগ করুন</button>
-      <button class="edit-btn" data-edit="${p.id}">✏️ এডিট</button>
+      <div class="pstock${totalStock <= 0 ? ' out' : (totalStock <= 5 ? ' low' : '')}">${totalStock > 0 ? (totalStock <= 5 ? `⚠️ স্টক কম: মাত্র ${bn(totalStock)}` : `✅ স্টক আছে (${bn(totalStock)})`) : 'স্টক শেষ'}</div>
+      <button class="add-btn" data-add="${p.id}" ${totalStock <= 0 ? 'disabled' : ''}>🧺 কার্টে যোগ করুন</button>
+      ${isAdmin ? `<button class="edit-btn" data-edit="${p.id}">✏️ এডিট</button>` : ''}
     </div>
   </div>`;
 }
 function sortedProducts(list) {
-  const price = p => (p.offer_price && p.offer_price < p.sale_price) ? p.offer_price : p.sale_price;
-  const disc = p => (p.offer_price && p.offer_price < p.sale_price) ? (1 - p.offer_price / p.sale_price) : 0;
+  const price = p => varPrice(variantsOf(p)[0]);
+  const disc = p => { const v = variantsOf(p)[0]; return (v.offer_price && v.offer_price < v.sale_price) ? (1 - v.offer_price / v.sale_price) : 0; };
   const arr = [...list];
   if (sortMode === 'price-asc') arr.sort((a, b) => price(a) - price(b));
   else if (sortMode === 'price-desc') arr.sort((a, b) => price(b) - price(a));
@@ -331,7 +344,7 @@ function renderProducts() {
   }
   if (emptySlot) { const g=document.createElement('div'); g.className='grid'; g.innerHTML=emptySlot; box.appendChild(g); const sl=$('#addSlot'); if(sl) sl.onclick=()=>openProductEditor(null); }
   box.querySelectorAll('[data-edit]').forEach(el => el.onclick = async e => { e.stopPropagation(); if (!isAdmin) { toast('মালিকের পাসওয়ার্ড দিন'); openAdminLogin(); return; } try { const r = await api('/api/admin/products/' + el.dataset.edit); openProductEditor(r.item); } catch(err){ toast(err.message); } });
-  box.querySelectorAll('[data-add]').forEach(el => el.onclick = e => { e.stopPropagation(); addToCart(+el.dataset.add); });
+  box.querySelectorAll('[data-add]').forEach(el => el.onclick = e => { e.stopPropagation(); openProductDetail(products.find(p => p.id === +el.dataset.add)); });
   box.querySelectorAll('.pcard').forEach(el => el.onclick = () =>
     openProductDetail(products.find(p => p.id === +el.dataset.pid)));
 }
@@ -353,7 +366,7 @@ async function showSuggest(q) {
   const contains = all.filter(p => !(p.name || '').startsWith(q) && (p.name || '').includes(q));
   const hits = [...starts, ...contains].slice(0, 6);
   if (!hits.length) { box.innerHTML = '<button type="button" disabled>কোনো পণ্য পাওয়া যায়নি</button>'; box.hidden = false; return; }
-  box.innerHTML = hits.map(p => `<button type="button" data-suggest="${p.id}">${productPhoto(p) ? `<img src="${esc(productPhoto(p))}" alt="">` : ''}<span>${esc(p.name)}</span><span class="sg-price">${tk(p.offer_price && p.offer_price < p.sale_price ? p.offer_price : p.sale_price)}</span></button>`).join('');
+  box.innerHTML = hits.map(p => `<button type="button" data-suggest="${p.id}">${productPhoto(p) ? `<img src="${esc(productPhoto(p))}" alt="">` : ''}<span>${esc(p.name)}</span><span class="sg-price">${tk(varPrice(variantsOf(p)[0]))}</span></button>`).join('');
   box.hidden = false;
   box.querySelectorAll('[data-suggest]').forEach(el => el.onclick = () => {
     const p = hits.find(x => x.id === +el.dataset.suggest);
@@ -383,43 +396,69 @@ function updateCartCount() {
   const nc = $('#navCartCount');
   if (nc) { nc.textContent = bn(n); nc.hidden = n <= 0; }
 }
-function addToCart(id, qty = 1) {
-  cart[id] = (cart[id] || 0) + qty; saveCart();
-  const p = products.find(x => x.id === id);
-  toast(`🧺 কার্টে যোগ হয়েছে: ${p ? p.name : ''}${qty > 1 ? ' × ' + bn(qty) : ''}`);
+function addToCart(id, qty = 1, vi = 0) {
+  const key = cartKey(id, vi);
+  cart[key] = (cart[key] || 0) + qty; saveCart();
+  const p = products.find(x => x.id === id) || (allProductsCache || []).find(x => x.id === id);
+  const v = p ? variantsOf(p)[vi] : null;
+  toast(`🧺 কার্টে যোগ হয়েছে: ${p ? p.name : ''}${v ? ' (' + v.label + ')' : ''}${qty > 1 ? ' × ' + bn(qty) : ''}`);
 }
 function openProductDetail(p) {
   if (!p) return;
-  const offer = p.offer_price && p.offer_price < p.sale_price;
-  const pct = offer ? Math.round((1 - p.offer_price / p.sale_price) * 100) : 0;
+  const vars = variantsOf(p);
+  let vi = Math.max(0, vars.findIndex(v => (v.stock || 0) > 0));
   let qty = 1;
+  const priceLine = v => {
+    const offer = v.offer_price && v.offer_price < v.sale_price;
+    const pct = offer ? Math.round((1 - v.offer_price / v.sale_price) * 100) : 0;
+    return `<b>${tk(varPrice(v))}</b>${offer ? `<span class="pdisc">-${bn(pct)}%</span> <s>${tk(v.sale_price)}</s>` : ''}`;
+  };
   openModal(`
-    <button class="detail-back" id="dtClose" aria-label="ফিরে যান">← ফিরে যান</button>
-    <div class="detail-photo">
-      ${p.is_sample ? '<span class="sample-tag">নমুনা দাম</span>' : ''}
-      ${productPhoto(p) ? `<img src="${esc(productPhoto(p))}" alt="${esc(p.name)}">` : (CAT_ICON[p.category_name] || '🛍️')}
+    <div class="sheet-head">
+      <div class="sheet-photo">${p.is_sample ? '<span class="sample-tag">নমুনা দাম</span>' : ''}${productPhoto(p) ? `<img src="${esc(productPhoto(p))}" alt="${esc(p.name)}">` : (CAT_ICON[p.category_name] || '🛍️')}</div>
+      <div class="sheet-head-info">
+        <div class="detail-price" id="dtPrice">${priceLine(vars[vi])}</div>
+        <div class="sheet-selected" id="dtSelected">${esc(vars[vi].label)}</div>
+        <h2 class="detail-name">${esc(p.name)}</h2>
+      </div>
+      <button class="sheet-close" id="dtClose" aria-label="বন্ধ করুন">✕</button>
     </div>
-    <div class="pbadge-row"><span class="free-badge">🚚 ফ্রী ডেলিভারি</span></div>
-    <h2 class="detail-name">${esc(p.name)}</h2>
-    <div class="detail-price"><b>${tk(offer ? p.offer_price : p.sale_price)}</b>${offer ? `<span class="pdisc">-${bn(pct)}%</span> <s>${tk(p.sale_price)}</s>` : ''} <small>/ ${esc(p.unit || 'টি')}</small></div>
     ${p.description ? `<p class="detail-desc">${esc(p.description)}</p>` : ''}
+    <div class="sheet-label">সাইজ / ওজন বেছে নিন</div>
+    <div class="variant-chips" id="dtVariants">
+      ${vars.map((v, i) => `<button type="button" class="variant-chip${i === vi ? ' active' : ''}" data-vi="${i}" ${(v.stock || 0) <= 0 ? 'disabled' : ''}>${esc(v.label)}<small>${tk(varPrice(v))}${(v.stock || 0) <= 0 ? ' • স্টক শেষ' : ''}</small></button>`).join('')}
+    </div>
     <div class="detail-meta">
-      <div>📦 ${p.stock > 0 ? `স্টক আছে: ${bn(p.stock)} ${esc(p.unit || '')}` : 'স্টক শেষ'}</div>
+      <div id="dtStock">📦 ${(vars[vi].stock || 0) > 0 ? `স্টক আছে: ${bn(vars[vi].stock)}` : 'স্টক শেষ'}</div>
       <div>🚚 আনসার রোড এলাকায় ফ্রী হোম ডেলিভারি</div>
     </div>
     <div class="qty-row"><span><b>পরিমাণ:</b></span>
       <div class="qty-ctl"><button id="dtDec" aria-label="কমান">−</button><span class="qty-num" id="dtQty">১</span><button id="dtInc" aria-label="বাড়ান">+</button></div>
     </div>
     <div class="detail-actions">
-      <button class="buy-now-btn" id="dtBuy" ${p.stock <= 0 ? 'disabled' : ''}>এখনই কিনুন</button>
-      <button class="add-cart-btn" id="dtAdd" ${p.stock <= 0 ? 'disabled' : ''}>কার্টে যোগ করুন</button>
+      <button class="buy-now-btn" id="dtBuy">এখনই কিনুন</button>
+      <button class="add-cart-btn" id="dtAdd">কার্টে যোগ করুন</button>
     </div>`);
-  $('#modalBox').classList.add('detail-page');
+  $('#modalBox').classList.add('variant-sheet');
+  const refresh = () => {
+    const v = vars[vi];
+    $('#dtPrice').innerHTML = priceLine(v);
+    $('#dtSelected').textContent = v.label;
+    $('#dtStock').textContent = '📦 ' + ((v.stock || 0) > 0 ? 'স্টক আছে: ' + bn(v.stock) : 'স্টক শেষ');
+    qty = Math.min(qty, Math.max(1, v.stock || 1));
+    $('#dtQty').textContent = bn(qty);
+    const out = (v.stock || 0) <= 0;
+    $('#dtAdd').disabled = out; $('#dtBuy').disabled = out;
+    document.querySelectorAll('#dtVariants .variant-chip').forEach(el =>
+      el.classList.toggle('active', +el.dataset.vi === vi));
+  };
+  document.querySelectorAll('#dtVariants .variant-chip').forEach(el => el.onclick = () => { vi = +el.dataset.vi; refresh(); });
   $('#dtClose').onclick = closeModal;
-  $('#dtInc').onclick = () => { qty = Math.min(qty + 1, Math.max(1, p.stock || 1)); $('#dtQty').textContent = bn(qty); };
+  $('#dtInc').onclick = () => { qty = Math.min(qty + 1, Math.max(1, vars[vi].stock || 1)); $('#dtQty').textContent = bn(qty); };
   $('#dtDec').onclick = () => { qty = Math.max(1, qty - 1); $('#dtQty').textContent = bn(qty); };
-  $('#dtAdd').onclick = () => addToCart(p.id, qty);
-  $('#dtBuy').onclick = () => { addToCart(p.id, qty); closeModal(); openCart(); };
+  $('#dtAdd').onclick = () => { addToCart(p.id, qty, vi); closeModal(); };
+  $('#dtBuy').onclick = () => { addToCart(p.id, qty, vi); closeModal(); openCart(); };
+  refresh();
 }
 function openCart() { $('#cartDrawer').hidden = false; $('#drawerBackdrop').hidden = false; renderCart(); }
 function closeCart() { $('#cartDrawer').hidden = true; $('#drawerBackdrop').hidden = true; }
@@ -434,6 +473,7 @@ $('#cartClose').onclick = closeCart;
 $('#drawerBackdrop').onclick = closeCart;
 async function renderCart() {
   const ids = Object.keys(cart).filter(id => cart[id] > 0);
+  await ensureAllProducts();
   const box = $('#cartItems'), sum = $('#cartSummary');
   if (!ids.length) {
     box.innerHTML = '<p class="empty">কার্ট খালি। পণ্য যোগ করুন।</p>';
@@ -441,10 +481,12 @@ async function renderCart() {
   }
   $('#checkoutBox').style.display = '';
   box.innerHTML = ids.map(id => {
-    const p = products.find(x => x.id === +id) || { name: 'পণ্য #' + id, unit: '', sale_price: 0 };
-    const price = (p.offer_price && p.offer_price < p.sale_price) ? p.offer_price : p.sale_price;
+    const { id: pid, vi } = parseCartKey(id);
+    const p = (allProductsCache || []).find(x => x.id === pid) || products.find(x => x.id === pid) || { name: 'পণ্য #' + pid, unit: '', sale_price: 0 };
+    const v = variantsOf(p)[vi] || variantsOf(p)[0];
+    const price = varPrice(v);
     return `<div class="cart-line">
-      <div class="info"><b>${esc(p.name)}</b><br><small>${tk(price)} × ${bn(cart[id])} = ${tk(price * cart[id])}</small></div>
+      <div class="info"><b>${esc(p.name)} (${esc(v.label)})</b><br><small>${tk(price)} × ${bn(cart[id])} = ${tk(price * cart[id])}</small></div>
       <div class="qty-ctl">
         <button data-dec="${id}">−</button><b>${bn(cart[id])}</b><button data-inc="${id}">+</button>
       </div></div>`;
@@ -456,7 +498,7 @@ async function renderCart() {
   try {
     const q = await api('/api/cart/quote', {
       method: 'POST',
-      body: JSON.stringify({ items: ids.map(id => ({ product_id: +id, qty: cart[id] })), area_id: +$('#coArea').value || undefined }),
+      body: JSON.stringify({ items: ids.map(id => { const k = parseCartKey(id); return { product_id: k.id, variant_index: k.vi, qty: cart[id] }; }), area_id: +$('#coArea').value || undefined }),
     });
     sum.innerHTML = `<div class="summary">
       <div><span>মোট দাম</span><span>${tk(q.subtotal)}</span></div>
@@ -502,7 +544,7 @@ $('#placeOrderBtn').onclick = async () => {
         name: $('#coName').value, mobile: $('#coMobile').value, address: $('#coAddress').value,
         area_id: +$('#coArea').value || undefined, notes: $('#coNotes').value,
         payment_method: $('#coPayment').value, txn_id: $('#coTxn').value,
-        items: ids.map(id => ({ product_id: +id, qty: cart[id] })),
+        items: ids.map(id => { const k = parseCartKey(id); return { product_id: k.id, variant_index: k.vi, qty: cart[id] }; }),
       }),
     });
     cart = {}; saveCart();
@@ -521,7 +563,7 @@ function receiptText(o) {
     'নাম: ' + o.customer_name + ' • মোবাইল: ' + o.mobile,
     'ঠিকানা: ' + o.address,
     '------------------------------',
-    ...(o.items || []).map(i => i.product_name + ' × ' + i.qty + ' = ৳' + i.line_total),
+    ...(o.items || []).map(i => i.product_name + (i.variant_label || i.unit ? ' (' + (i.variant_label || i.unit) + ')' : '') + ' × ' + i.qty + ' = ৳' + i.line_total),
     '------------------------------',
     'মোট: ৳' + o.subtotal,
     o.discount ? 'ছাড়: − ৳' + o.discount : '',
@@ -542,13 +584,13 @@ function invoiceHtml(o, fresh) {
     অবস্থা: <b>${esc(STATUS_BN[o.status] || o.status)}</b> • পেমেন্ট: <b>${esc(o.payment_status)}</b><br>
     নাম: ${esc(o.customer_name)} • মোবাইল: ${esc(o.mobile)}<br>
     ঠিকানা: ${esc(o.address)}${o.area_name ? ' (' + esc(o.area_name) + ')' : ''}</p>
-    ${(o.items || []).map(i => `<div style="display:flex;justify-content:space-between"><span>${esc(i.product_name)} × ${bn(i.qty)}</span><span>${tk(i.line_total)}</span></div>`).join('')}
+    ${(o.items || []).map(i => `<div style="display:flex;justify-content:space-between"><span>${esc(i.product_name)}${i.variant_label || i.unit ? ' (' + esc(i.variant_label || i.unit) + ')' : ''} × ${bn(i.qty)}</span><span>${tk(i.line_total)}</span></div>`).join('')}
     <hr>
     <div style="display:flex;justify-content:space-between"><span>মোট</span><span>${tk(o.subtotal)}</span></div>
     ${o.discount ? `<div style="display:flex;justify-content:space-between"><span>ছাড়</span><span>− ${tk(o.discount)}</span></div>` : ''}
     <div style="display:flex;justify-content:space-between"><span>ডেলিভারি</span><span>${o.delivery_charge ? tk(o.delivery_charge) : 'ফ্রী'}</span></div>
     <div style="display:flex;justify-content:space-between;font-weight:700;font-size:19px"><span>সর্বমোট</span><span>${tk(o.total)}</span></div>
-    ${fresh ? `<a class="big-btn" style="display:block;text-align:center;background:#25d366;color:#fff;text-decoration:none;margin-top:10px" target="_blank" rel="noopener" href="https://wa.me/8801641161446?text=${encodeURIComponent('আসসালামু আলাইকুম, আমি ওয়েবসাইটে অর্ডার করেছি। অর্ডার নম্বর: ' + o.order_no + ', নাম: ' + o.customer_name + ', মোবাইল: ' + o.mobile + ', ঠিকানা: ' + o.address + ', মোট: ৳' + o.total)}">💬 WhatsApp-এ দোকানে অর্ডারটা জানান</a>` : ''}
+    ${fresh ? `<a class="big-btn" style="display:block;text-align:center;background:#25d366;color:#fff;text-decoration:none;margin-top:10px" target="_blank" rel="noopener" href="https://wa.me/8801641161446?text=${encodeURIComponent('আসসালামু আলাইকুম, আমি ওয়েবসাইটে অর্ডার করেছি। অর্ডার নম্বর: ' + o.order_no + ', নাম: ' + o.customer_name + ', মোবাইল: ' + o.mobile + ', ঠিকানা: ' + o.address + ', পণ্য: ' + (o.items || []).map(i => i.product_name + (i.variant_label || i.unit ? ' (' + (i.variant_label || i.unit) + ')' : '') + ' × ' + i.qty).join(', ') + ', মোট: ৳' + o.total)}">💬 WhatsApp-এ দোকানে অর্ডারটা জানান</a>` : ''}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
       <button type="button" class="small-btn" onclick="shareReceipt()" style="font-size:17px;padding:12px 16px">📤 মেমো পাঠান / সেভ করুন</button>
       <button type="button" class="small-btn" onclick="copyReceipt()" style="font-size:17px;padding:12px 16px">📋 মেমো কপি করুন</button>
@@ -602,8 +644,8 @@ $('#cmpTrackBtn').onclick = async () => {
 };
 
 /* ---------- মডাল ---------- */
-function openModal(html) { $('#modalBox').classList.remove('detail-page'); $('#modalBox').innerHTML = html; $('#modalBackdrop').hidden = false; }
-function closeModal() { $('#modalBackdrop').hidden = true; $('#modalBox').classList.remove('detail-page'); }
+function openModal(html) { $('#modalBox').classList.remove('detail-page','variant-sheet'); $('#modalBox').innerHTML = html; $('#modalBackdrop').hidden = false; }
+function closeModal() { $('#modalBackdrop').hidden = true; $('#modalBox').classList.remove('detail-page','variant-sheet'); }
 $('#modalBackdrop').addEventListener('click', e => { if (e.target.id === 'modalBackdrop') closeModal(); });
 
 /* ---------- অ্যাডমিন ---------- */
@@ -852,7 +894,7 @@ async function adminTab(tab) {
           <div>🏠 ঠিকানা: <b>${esc(o.address)}</b>${o.area_name ? ' (' + esc(o.area_name) + ')' : ''}</div>
           <div style="background:#f2fbf5;border-radius:12px;padding:10px 12px;margin:10px 0">
             <b>🛒 যা যা অর্ডার করেছে:</b><br>
-            ${(o.items || []).map(i => `• ${esc(i.product_name)} — ${bn(i.qty)} ${esc(i.unit || '')} = ${tk(i.line_total)}`).join('<br>')}
+            ${(o.items || []).map(i => `• ${esc(i.product_name)}${i.variant_label || i.unit ? ' (' + esc(i.variant_label || i.unit) + ')' : ''} — ${bn(i.qty)} = ${tk(i.line_total)}`).join('<br>')}
           </div>
           <div style="font-size:24px;font-weight:800">💰 মোট: ${tk(o.total)}</div>
           <div>পেমেন্ট: <b>${esc(o.payment_method)}</b>${o.txn_id ? ' • Txn: ' + esc(o.txn_id) : ''} • ${o.payment_status === 'Paid' ? '✅ Paid' : '⏳ যাচাই বাকি'}</div>
@@ -922,7 +964,7 @@ async function adminTab(tab) {
       const r = await api('/api/admin/products');
       body.innerHTML = r.items.map(p => `
         <div class="admin-item">
-          <b>${esc(p.name)}</b> — বিক্রি ${tk(p.sale_price)}${p.offer_price ? ' / অফার ' + tk(p.offer_price) : ''} • স্টক ${bn(p.stock)} ${esc(p.unit || '')}${p.is_sample ? ' • <b>নমুনা দাম</b>' : ''}${p.active ? '' : ' • বন্ধ'}
+          <b>${esc(p.name)}</b> — ${variantsOf(p).map(v => esc(v.label) + ' ' + tk(varPrice(v))).join(' • ')} • স্টক ${bn(p.stock)}${p.is_sample ? ' • <b>নমুনা দাম</b>' : ''}${p.active ? '' : ' • বন্ধ'}
           <div><button class="small-btn amber" data-pedit="${p.id}">✏️ Edit</button></div>
         </div>`).join('') || '<p>কোনো পণ্য নেই।</p>';
       body.querySelectorAll('[data-pedit]').forEach(el => el.onclick = () =>
@@ -995,6 +1037,10 @@ async function openProductEditor(p) {
       <input id="peStock" type="number" placeholder="স্টক" value="${p.stock ?? ''}">
       <label class="fld-label">একক</label>
       <input id="peUnit" placeholder="একক (কেজি/প্যাকেট/টি)" value="${esc(p.unit || 'টি')}">
+      <label class="fld-label">সাইজ / ওজন ও দাম (যেমন: ১০০ গ্রাম, ৫০০ গ্রাম, ১ কেজি)</label>
+      <div id="peVariants"></div>
+      <button type="button" class="big-btn" id="peAddVariant" style="background:#ecfdf5;color:var(--emerald-dark)">＋ আরেকটা সাইজ যোগ করুন</button>
+      <p class="hint">প্রতিটা সাইজের নাম, দাম আর স্টক দিন। একটাই সাইজ হলে একটাই রাখুন। উপরের বিক্রয়মূল্য/স্টক প্রথম সাইজ থেকে নিজে বসে যাবে।</p>
       <label class="fld-label">পণ্যের ছবি</label>
       <label class="big-btn amber-btn upload-label" for="pePhoto">📷 ছবি বাছুন / তুলুন</label>
       <input id="pePhoto" type="file" accept="image/*" class="file-input-hidden">
@@ -1007,6 +1053,22 @@ async function openProductEditor(p) {
       <button class="big-btn green" id="peSave">✅ সেভ করুন</button>
       <button class="big-btn" id="peCancel" style="background:#ecfdf5;color:var(--emerald-dark)">বন্ধ করুন</button>
     </div><div id="peMsg"></div>`);
+  const variantRow = v => {
+    const row = document.createElement('div');
+    row.className = 'variant-edit-row';
+    row.innerHTML = `<input class="ve-label" placeholder="সাইজ (১০০ গ্রাম)" value="${esc(v.label || '')}">
+      <input class="ve-price" type="number" min="1" placeholder="দাম ৳" value="${v.sale_price ?? ''}">
+      <input class="ve-offer" type="number" placeholder="অফার ৳" value="${v.offer_price ?? ''}">
+      <input class="ve-stock" type="number" placeholder="স্টক" value="${v.stock ?? ''}">
+      <button type="button" class="ve-del" aria-label="এই সাইজ বাদ দিন">✕</button>`;
+    row.querySelector('.ve-del').onclick = () => {
+      if (document.querySelectorAll('#peVariants .variant-edit-row').length <= 1) { toast('অন্তত একটা সাইজ রাখুন'); return; }
+      row.remove();
+    };
+    $('#peVariants').appendChild(row);
+  };
+  variantsOf(p).forEach(variantRow);
+  $('#peAddVariant').onclick = () => variantRow({ label: '', sale_price: '', offer_price: '', stock: '' });
   let photoData = p.image_url || '';   // আগের ছবির লিংক (থাকলে)
   let newPhoto = null;                  // নতুন বাছা ছবি (data URL), সেভের সময় আপলোড হবে
   $('#peCancel').onclick = closeModal;
@@ -1025,10 +1087,18 @@ async function openProductEditor(p) {
     const saveBtn = $('#peSave');
     // আগে যাচাই — ভুল থাকলে আপলোড/সেভ কিছুই হবে না, এডিটর খোলা থাকবে
     const name = $('#peName').value.trim() || (orig.name || '').trim();
-    const salePrice = +$('#peSale').value || (orig.sale_price > 0 ? orig.sale_price : 0);
+    const editVariants = [...document.querySelectorAll('#peVariants .variant-edit-row')].map(row => ({
+      label: row.querySelector('.ve-label').value.trim(),
+      sale_price: +row.querySelector('.ve-price').value || 0,
+      offer_price: +row.querySelector('.ve-offer').value || null,
+      stock: Math.max(0, +row.querySelector('.ve-stock').value || 0),
+    })).filter(v => v.label && v.sale_price > 0);
+    const salePrice = editVariants.length ? editVariants[0].sale_price
+      : (+$('#peSale').value || (orig.sale_price > 0 ? orig.sale_price : 0));
     const categoryId = +$('#peCat').value || 0;
     const fail = msg => { showResult($('#peMsg'), '❌ ' + esc(msg), true); toast('❌ ' + msg, 6000); };
     if (!name) { fail('পণ্যের নাম লিখুন'); $('#peName').focus(); return; }
+    if (!editVariants.length) { fail('অন্তত একটা সাইজের নাম ও দাম দিন (যেমন ১০০ গ্রাম — ৫০)'); return; }
     if (!(salePrice > 0)) { fail('বিক্রয়মূল্য ০-এর বেশি দিন'); $('#peSale').focus(); return; }
     if (!categoryId || !(shop.categories || []).some(c => c.id === categoryId)) { fail('সঠিক ক্যাটাগরি বেছে নিন'); $('#peCat').focus(); return; }
     const wantActive = $('#peActive').checked ? 1 : 0;
@@ -1060,10 +1130,11 @@ async function openProductEditor(p) {
       category_id: categoryId,
       description: $('#peDesc').value.trim() || orig.description || '',
       sale_price: salePrice,
-      offer_price: $('#peOffer').value === '' ? (orig.offer_price ?? null) : (+$('#peOffer').value || null),
+      offer_price: editVariants[0].offer_price,
       cost_price: $('#peCost').value === '' ? (orig.cost_price || 0) : (+$('#peCost').value || 0),
-      stock: $('#peStock').value === '' ? (orig.stock || 0) : (+$('#peStock').value || 0),
-      unit: $('#peUnit').value.trim() || orig.unit || 'টি',
+      stock: editVariants.reduce((a, v) => a + v.stock, 0),
+      unit: editVariants[0].label,
+      variants: editVariants,
       image_url: photoData,
       active: wantActive,
       is_sample: $('#peSample').checked ? 1 : 0,
@@ -1107,7 +1178,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v59';
+const APP_VERSION = 'v60';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');

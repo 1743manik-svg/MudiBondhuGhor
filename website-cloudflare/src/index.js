@@ -81,6 +81,33 @@ async function adminExists(env) {
   return !!(await one(env.DB, 'SELECT id FROM admin_users LIMIT 1'));
 }
 
+// ---------- পণ্যের সাইজ/ওজন (variants) ----------
+// products.variants = JSON [{label,sale_price,offer_price,stock}]; খালি থাকলে
+// আগের একটাই সাইজ (unit + sale/offer/stock) — পুরনো পণ্য আগের মতোই চলবে।
+function parseVariants(p) {
+  let v = [];
+  try { v = JSON.parse(p.variants || '[]'); } catch (e) { v = []; }
+  if (!Array.isArray(v)) v = [];
+  v = v.filter(x => x && str(x.label, 60) && int(x.sale_price) > 0).map(x => ({
+    label: str(x.label, 60), sale_price: int(x.sale_price),
+    offer_price: (x.offer_price && int(x.offer_price) > 0 && int(x.offer_price) < int(x.sale_price)) ? int(x.offer_price) : null,
+    stock: Math.max(0, int(x.stock)),
+  }));
+  if (!v.length) v = [{ label: p.unit || 'টি', sale_price: p.sale_price, offer_price: p.offer_price || null, stock: p.stock || 0 }];
+  return v;
+}
+function cleanVariants(input) {
+  if (!Array.isArray(input)) return null;
+  const out = [];
+  for (const x of input.slice(0, 20)) {
+    const label = str(x && x.label, 60), sale = int(x && x.sale_price);
+    if (!label || !(sale > 0)) continue;
+    const offer = int(x.offer_price);
+    out.push({ label, sale_price: sale, offer_price: (offer > 0 && offer < sale) ? offer : null, stock: Math.max(0, int(x.stock)) });
+  }
+  return out;
+}
+
 // ---------- cart quote (server-side, একমাত্র হিসাবের জায়গা) ----------
 async function quote(db, items, areaId) {
   if (!Array.isArray(items) || !items.length) throw new Error('কার্ট খালি');
@@ -91,11 +118,16 @@ async function quote(db, items, areaId) {
     if (qty < 1 || qty > 999) throw new Error('পরিমাণ ঠিক নয়');
     const p = await one(db, 'SELECT * FROM products WHERE id=? AND active=1', int(it.product_id));
     if (!p) throw new Error('পণ্য পাওয়া যায়নি');
-    if (qty > p.stock) throw new Error(`“${p.name}” স্টকে আছে মাত্র ${p.stock} ${p.unit}`);
-    const price = (p.offer_price && p.offer_price > 0 && p.offer_price < p.sale_price) ? p.offer_price : p.sale_price;
-    subtotal += p.sale_price * qty;
-    discount += (p.sale_price - price) * qty;
-    lines.push({ product_id: p.id, product_name: p.name, unit: p.unit, qty, unit_price: price, cost_price: p.cost_price, line_total: price * qty });
+    const vars = parseVariants(p);
+    let vi = int(it.variant_index, 0);
+    if (it.variant_label) { const f = vars.findIndex(x => x.label === str(it.variant_label, 60)); if (f >= 0) vi = f; }
+    if (vi < 0 || vi >= vars.length) vi = 0;
+    const v = vars[vi];
+    if (qty > v.stock) throw new Error(`“${p.name} (${v.label})” স্টকে আছে মাত্র ${v.stock}`);
+    const price = (v.offer_price && v.offer_price > 0 && v.offer_price < v.sale_price) ? v.offer_price : v.sale_price;
+    subtotal += v.sale_price * qty;
+    discount += (v.sale_price - price) * qty;
+    lines.push({ product_id: p.id, product_name: p.name, unit: v.label, variant_label: v.label, variant_index: vi, qty, unit_price: price, cost_price: p.cost_price, line_total: price * qty });
   }
   const area = areaId
     ? await one(db, 'SELECT * FROM delivery_areas WHERE id=? AND active=1', int(areaId))
@@ -112,9 +144,10 @@ const pubProduct = p => ({
   id: p.id, name: p.name, category_id: p.category_id, category_name: p.category_name || '',
   description: p.description, sale_price: p.sale_price, offer_price: p.offer_price,
   stock: p.stock, unit: p.unit, image_url: p.image_url, is_sample: !!p.is_sample, active: p.active === undefined ? 1 : p.active,
+  variants: parseVariants(p),
 }); // cost_price কখনো কাস্টমারকে যায় না
 async function pubOrder(db, o) {
-  const items = await all(db, 'SELECT product_name,unit,qty,unit_price,line_total FROM order_items WHERE order_id=?', o.id);
+  const items = await all(db, 'SELECT product_name,unit,variant_label,qty,unit_price,line_total FROM order_items WHERE order_id=?', o.id);
   return {
     order_no: o.order_no, customer_name: o.customer_name, mobile: o.mobile, address: o.address,
     area_name: o.area_name, notes: o.notes, payment_method: o.payment_method, txn_id: o.txn_id,
@@ -168,8 +201,9 @@ function editDist(a, b) {
 }
 const effPrice = p => (p.offer_price && p.offer_price > 0 && p.offer_price < p.sale_price) ? p.offer_price : p.sale_price;
 function productLine(p) {
-  const price = effPrice(p);
-  return `“${p.name}” — দাম ৳${price} (${p.unit || 'টি'})${price < p.sale_price ? `, আগের দাম ৳${p.sale_price}` : ''}, স্টকে ${p.stock > 0 ? `আছে ${p.stock} ${p.unit || 'টি'}` : 'শেষ'}${p.is_sample ? ' (নমুনা দাম)' : ''}`;
+  const vars = parseVariants(p);
+  const parts = vars.map(v => `${v.label} ৳${(v.offer_price && v.offer_price < v.sale_price) ? v.offer_price : v.sale_price}`).join(', ');
+  return `“${p.name}” — ${parts}, স্টকে ${p.stock > 0 ? 'আছে' : 'শেষ'}${p.is_sample ? ' (নমুনা দাম)' : ''}`;
 }
 const STOP = new Set(['দাম','কত','আছে','কি','কী','এর','র','টা','টি','দিন','বলুন','জানতে','চাই','পণ্য','সব','তালিকা','বিবরণ','স্টক','অফার','ছাড়','ডেলিভারি','অর্ডার','টাকা','নিচে','উপরে','মধ্যে','কম','বেশি','সস্তা','দোকান','আমি','আপনি','করব','করতে','হবে','নাকি','আর','ও','এবং','থেকে','জন্য','কেমন','কোথায়','ঠিকানা','ফোন','নম্বর']);
 async function assistant(db, message) {
@@ -372,6 +406,14 @@ async function ensureInit(db){
   // আগে থেকেই আছে, তাই শুধু INIT_STMTS-এ রাখলে নতুন টেবিল তৈরি হতো না।
   await run(db, 'CREATE TABLE IF NOT EXISTS media_chunks(id TEXT NOT NULL,seq INTEGER NOT NULL,data TEXT NOT NULL,mime TEXT NOT NULL,total INTEGER NOT NULL,PRIMARY KEY(id,seq))');
   const row=await one(db,"SELECT name FROM sqlite_master WHERE type='table' AND name='products'").catch(()=>null);
+  if (row) { // v60 variants migration — idempotent, পুরনো তথ্য অপরিবর্তিত
+    const pc = await all(db, 'PRAGMA table_info(products)').catch(() => []);
+    if (pc.length && !pc.some(c => c.name === 'variants'))
+      await run(db, "ALTER TABLE products ADD COLUMN variants TEXT DEFAULT ''");
+    const oc = await all(db, 'PRAGMA table_info(order_items)').catch(() => []);
+    if (oc.length && !oc.some(c => c.name === 'variant_label'))
+      await run(db, "ALTER TABLE order_items ADD COLUMN variant_label TEXT DEFAULT ''");
+  }
   if(!row){ await db.batch(INIT_STMTS.map(s=>db.prepare(s))); }
   const seeded=await one(db,"SELECT value FROM settings WHERE key='seed_products_20261218'").catch(()=>null);
   if(!seeded){
@@ -635,9 +677,9 @@ export default {
             .bind(orderNo, name, mobile, address, r.area ? r.area.id : null, r.area ? r.area.name : '',
               str(body.notes, 300), body.payment_method, txn, r.subtotal, r.discount, r.delivery_charge, r.total),
           ...r.lines.map(l => db.prepare(
-            `INSERT INTO order_items(order_id,product_id,product_name,unit,qty,unit_price,cost_price,line_total)
-             VALUES((SELECT id FROM orders WHERE order_no=?),?,?,?,?,?,?,?)`)
-            .bind(orderNo, l.product_id, l.product_name, l.unit, l.qty, l.unit_price, l.cost_price, l.line_total)),
+            `INSERT INTO order_items(order_id,product_id,product_name,unit,variant_label,qty,unit_price,cost_price,line_total)
+             VALUES((SELECT id FROM orders WHERE order_no=?),?,?,?,?,?,?,?,?)`)
+            .bind(orderNo, l.product_id, l.product_name, l.unit, l.variant_label || l.unit, l.qty, l.unit_price, l.cost_price, l.line_total)),
         ];
         await db.batch(stmts);
         const o = await one(db, 'SELECT * FROM orders WHERE order_no=?', orderNo);
@@ -829,7 +871,7 @@ function derToRaw(der) {
           return json({ ok: true, received: got, total, complete: got >= total, url: '/media/' + uploadId });
         }
         const TABLES = {
-          products: { cols: ['name', 'category_id', 'description', 'sale_price', 'cost_price', 'offer_price', 'stock', 'unit', 'image_url', 'active', 'is_sample'],
+          products: { cols: ['name', 'category_id', 'description', 'sale_price', 'cost_price', 'offer_price', 'stock', 'unit', 'image_url', 'active', 'is_sample', 'variants'],
             num: ['category_id', 'sale_price', 'cost_price', 'offer_price', 'stock', 'active', 'is_sample'] },
           categories: { cols: ['name', 'sort', 'active'], num: ['sort', 'active'] },
           suppliers: { cols: ['name', 'mobile', 'address', 'note', 'due'], num: ['due'] },
@@ -839,9 +881,14 @@ function derToRaw(der) {
         m = p.match(/^\/api\/admin\/(products|categories|suppliers|banners|delivery-areas)(?:\/(\d+))?$/);
         if (m) {
           const cfg = TABLES[m[1]], table = cfg.table || m[1], id = m[2] ? int(m[2]) : null;
-          if (method === 'GET' && !id) return json({ items: await all(db, `SELECT * FROM ${table} ORDER BY id`) });
+          if (method === 'GET' && !id) {
+            const items = await all(db, `SELECT * FROM ${table} ORDER BY id`);
+            if (m[1] === 'products') items.forEach(x => { x.variants = parseVariants(x); });
+            return json({ items });
+          }
           if (method === 'GET' && id) {
             const r = await one(db, `SELECT * FROM ${table} WHERE id=?`, id);
+            if (r && m[1] === 'products') r.variants = parseVariants(r);
             return r ? json({ item: r }) : err('পাওয়া যায়নি', 404);
           }
           if (method === 'POST' || method === 'PATCH') {
@@ -867,18 +914,31 @@ function derToRaw(der) {
               if (vals.active !== undefined) vals.active = vals.active ? 1 : 0;
               if (vals.is_sample !== undefined) vals.is_sample = vals.is_sample ? 1 : 0;
             }
+            if (m[1] === 'products' && body.variants !== undefined) {
+              const vars = cleanVariants(body.variants);
+              if (!vars || !vars.length) return err('অন্তত একটা সাইজের নাম ও দাম দিন');
+              vals.variants = JSON.stringify(vars);
+              vals.sale_price = vars[0].sale_price;
+              vals.offer_price = vars[0].offer_price;
+              vals.unit = vars[0].label;
+              vals.stock = vars.reduce((a, x) => a + x.stock, 0);
+            }
             const keys = Object.keys(vals);
             if (id) {
               if (!keys.length) return err('কিছু বদলানো হয়নি');
               if (!(await one(db, `SELECT id FROM ${table} WHERE id=?`, id))) return err('পাওয়া যায়নি', 404);
               await run(db, `UPDATE ${table} SET ${keys.map(k => k + '=?').join(',')} WHERE id=?`, ...keys.map(k => vals[k]), id);
               await audit(db, admin.username, 'update_' + table, `id=${id} ${keys.join(',')}`);
-              return json({ item: await one(db, `SELECT * FROM ${table} WHERE id=?`, id) });
+              const upItem = await one(db, `SELECT * FROM ${table} WHERE id=?`, id);
+              if (m[1] === 'products' && upItem) upItem.variants = parseVariants(upItem);
+              return json({ item: upItem });
             }
             const info = await run(db, `INSERT INTO ${table}(${keys.join(',')}) VALUES(${keys.map(() => '?').join(',')})`, ...keys.map(k => vals[k]));
             const newId = info.meta.last_row_id;
             await audit(db, admin.username, 'create_' + table, `id=${newId} ${vals.name || vals.title || ''}`);
-            return json({ item: await one(db, `SELECT * FROM ${table} WHERE id=?`, newId) }, 201);
+            const newItem = await one(db, `SELECT * FROM ${table} WHERE id=?`, newId);
+            if (m[1] === 'products' && newItem) newItem.variants = parseVariants(newItem);
+            return json({ item: newItem }, 201);
           }
           if (method === 'DELETE' && id) {
             if (['products', 'categories', 'banners', 'delivery-areas'].includes(m[1]))
@@ -908,14 +968,25 @@ function derToRaw(der) {
           const items = await all(db, 'SELECT * FROM order_items WHERE order_id=?', o.id);
           const stmts = [];
           const shouldDeduct = ['confirmed', 'packaging', 'out_for_delivery', 'delivered'].includes(newStatus);
+          const adjustStock = async (sign) => {
+            for (const it of items) {
+              if (!it.product_id) continue;
+              const prod = await one(db, 'SELECT * FROM products WHERE id=?', it.product_id);
+              if (!prod) continue;
+              const vars = parseVariants(prod);
+              const vi = vars.findIndex(x => x.label === (it.variant_label || it.unit));
+              if (vi >= 0) vars[vi].stock = Math.max(0, vars[vi].stock + sign * it.qty);
+              const totalStock = vars.reduce((a, x) => a + x.stock, 0);
+              stmts.push(db.prepare('UPDATE products SET stock=?,variants=? WHERE id=?')
+                .bind(totalStock, JSON.stringify(vars), it.product_id));
+            }
+          };
           if (shouldDeduct && !o.stock_deducted) {
-            for (const it of items) if (it.product_id)
-              stmts.push(db.prepare('UPDATE products SET stock=stock-? WHERE id=?').bind(it.qty, it.product_id));
+            await adjustStock(-1);
             stmts.push(db.prepare('UPDATE orders SET stock_deducted=1 WHERE id=?').bind(o.id));
           }
           if (newStatus === 'cancelled' && o.stock_deducted) {
-            for (const it of items) if (it.product_id)
-              stmts.push(db.prepare('UPDATE products SET stock=stock+? WHERE id=?').bind(it.qty, it.product_id));
+            await adjustStock(1);
             stmts.push(db.prepare('UPDATE orders SET stock_deducted=0 WHERE id=?').bind(o.id));
           }
           stmts.push(db.prepare('UPDATE orders SET status=?,payment_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?')
@@ -977,12 +1048,12 @@ function derToRaw(der) {
           if (!body.tables) return err('সঠিক ব্যাকআপ ফাইল নয়');
           const allowed = {
             categories: ['id', 'name', 'sort', 'active'],
-            products: ['id', 'name', 'category_id', 'description', 'sale_price', 'cost_price', 'offer_price', 'stock', 'unit', 'image_url', 'active', 'is_sample', 'created_at'],
+            products: ['id', 'name', 'category_id', 'description', 'sale_price', 'cost_price', 'offer_price', 'stock', 'unit', 'image_url', 'active', 'is_sample', 'created_at', 'variants'],
             delivery_areas: ['id', 'name', 'charge', 'min_order', 'active'],
             banners: ['id', 'title', 'subtitle', 'image_url', 'link', 'sort', 'active'],
             suppliers: ['id', 'name', 'mobile', 'address', 'note', 'due'],
             orders: ['id', 'order_no', 'customer_name', 'mobile', 'address', 'area_id', 'area_name', 'notes', 'payment_method', 'txn_id', 'subtotal', 'discount', 'delivery_charge', 'total', 'status', 'payment_status', 'stock_deducted', 'created_at', 'updated_at'],
-            order_items: ['id', 'order_id', 'product_id', 'product_name', 'unit', 'qty', 'unit_price', 'cost_price', 'line_total'],
+            order_items: ['id', 'order_id', 'product_id', 'product_name', 'unit', 'variant_label', 'qty', 'unit_price', 'cost_price', 'line_total'],
             complaints: ['id', 'complaint_no', 'name', 'mobile', 'order_no', 'type', 'message', 'status', 'reply', 'created_at', 'updated_at'],
             settings: ['key', 'value'],
           };

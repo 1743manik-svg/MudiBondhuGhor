@@ -254,3 +254,23 @@ body{font-size:16px;line-height:1.5}
 .search-suggest button:active{background:#e8f6ee}
 .search-suggest img{width:40px;height:40px;object-fit:cover;border-radius:8px;flex:0 0 auto}
 .search-suggest .sg-price{margin-left:auto;color:#0a7a42;font-weight:700;white-space:nowrap}
+
+/* v60: সাইজ/ওজন বেছে নেওয়ার নিচের বাক্স (Daraz-এর মতো) */
+.modal.variant-sheet{width:min(560px,100vw);max-height:92dvh;border-radius:20px 20px 0 0;padding:16px 16px 0}
+.sheet-head{display:flex;gap:12px;align-items:flex-start}
+.sheet-photo{position:relative;width:92px;height:92px;flex:0 0 92px;border-radius:12px;overflow:hidden;background:#ecfdf5;display:flex;align-items:center;justify-content:center;font-size:40px}
+.sheet-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.sheet-head-info{flex:1;min-width:0}
+.sheet-selected{color:var(--mut);font-size:16px}
+.sheet-close{flex:none;width:46px;height:46px;border:0;border-radius:50%;background:#f3f4f6;font-size:20px;cursor:pointer}
+.sheet-label{font-weight:800;font-size:18px;margin:14px 0 8px;color:var(--ink)}
+.variant-chips{display:flex;flex-wrap:wrap;gap:10px}
+.variant-chip{min-height:56px;padding:10px 16px;border:2px solid var(--line);border-radius:12px;background:#f9fafb;font-size:18px;font-weight:700;cursor:pointer;color:var(--ink);display:flex;flex-direction:column;align-items:center;gap:2px}
+.variant-chip small{font-size:15px;font-weight:600;color:var(--mut)}
+.variant-chip.active{border-color:var(--emerald);background:#ecfdf5;color:var(--emerald-dark)}
+.variant-chip.active small{color:var(--emerald-dark)}
+.variant-chip:disabled{opacity:.45;cursor:not-allowed}
+.variant-edit-row{display:grid;grid-template-columns:1.3fr .8fr .8fr .7fr 46px;gap:6px;margin-bottom:8px}
+.variant-edit-row input{min-width:0;padding:12px 8px;border:2px solid var(--line);border-radius:10px;font-size:16px}
+.ve-del{border:2px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:10px;font-size:18px;cursor:pointer;min-height:48px}
+@media(max-width:420px){.variant-edit-row{grid-template-columns:1fr .8fr 46px}.variant-edit-row .ve-offer,.variant-edit-row .ve-stock{grid-column:span 1}}
