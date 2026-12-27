@@ -6,7 +6,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
 const tk = n => '৳' + bn(Number(n || 0).toLocaleString('en-IN'));
-const CAT_ICON = { 'চাল / আটা': '🍚', 'ডাল ও মশলা': '🌶️', 'তেল ও ঘি': '🫙', 'জ্বালানি': '🛢️', 'প্রসাধনী': '🧴', 'ডেজার্ট': '🍮', 'বেকারি ও স্ন্যাক্স': '🍪', 'অন্যান্য': '🧺' };
+const CAT_ICON = { 'চাল / আটা': '🍚', 'ডাল ও মশলা': '🌶️', 'তেল ও ঘি': '🫙', 'জ্বালানি': '🛢️', 'প্রসাধনী': '🧴', 'ডেজার্ট': '🍮', 'বেকারি ও স্ন্যাক্স': '🍪', 'অন্যান্য': '🧺', 'ইলেকট্রিক ও ইলেকট্রনিক্স': '🔌', 'কাঁচাবাজার': '🥬', 'মাছ ও মাংস': '🐟' };
 const STATUS_BN = { new: 'নতুন অর্ডার', accepted: 'অর্ডার গ্রহণ করা হয়েছে', confirmed: 'অর্ডার নিশ্চিত হয়েছে', packaging: 'প্যাকেজিং চলছে', out_for_delivery: 'ডেলিভারির জন্য পাঠানো হয়েছে', delivered: 'ডেলিভারি সম্পন্ন হয়েছে', cancelled: 'বাতিল হয়েছে' };
 
 let shop = null, products = [], cart = JSON.parse(localStorage.getItem('mbg_cart') || '{}');
@@ -27,7 +27,7 @@ const isAdminPage = location.pathname.includes('panel') || location.pathname ===
 let bannerTitleText = 'ঘরে বসেই বাজার করুন!', bannerSubtitleText = 'মুদি জিনিস ও গ্যাস সিলিন্ডার — ফ্রী হোম ডেলিভারি (আনসার রোড)';
 
 async function api(path, opts = {}) {
-  const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const r = await fetch(path, { credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, ...opts });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     const e = new Error(data.error || ('সার্ভার থেকে উত্তর আসেনি ঠিকমতো (কোড ' + r.status + ')'));
@@ -784,8 +784,10 @@ async function openAdminLogin(known) {
     const fb = $('#admFingerBtn'); if (fb) fb.onclick = fingerprintLogin;
     $('#admLoginBtn').onclick = async () => {
       try {
-        await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ username: $('#admUser').value, password: $('#admPass').value }) });
-        await refreshAdminStatus(); closeAdminLogin(); renderProducts();
+        await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ username: $('#admUser').value.trim(), password: $('#admPass').value }) });
+        const st = await refreshAdminStatus();
+        if (!st.logged_in) throw new Error('লগইন সেভ হয়নি — আবার চেষ্টা করুন');
+        closeAdminLogin(); renderProducts();
         try{sessionStorage.setItem('mbg_unlocked','1');}catch(e){} toast('✅ লগইন হয়েছে');
         showAdminPanel();
       } catch (e) { showResult($('#admMsg'), esc(e.message), true); }
@@ -801,9 +803,7 @@ function lockAdminNow() {
   try { navigator.sendBeacon('/api/admin/logout', new Blob(['{}'], { type: 'application/json' })); } catch (e) {}
   fetch('/api/admin/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true }).catch(() => {});
 }
-if (isAdminPage) {
-  window.addEventListener('pagehide', lockAdminNow);
-}
+/* পেজ ছাড়লেই অটো-লগআউট বাদ — লগইন করে এডিট করতে গিয়ে লগআউট হয়ে যেত */
 document.addEventListener('click', e => {
   if (e.target.id === 'fingerSetupBtn') { fingerprintRegister(); return; }
 });
@@ -1251,7 +1251,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v68';
+const APP_VERSION = 'v69';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');

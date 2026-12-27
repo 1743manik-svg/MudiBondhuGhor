@@ -532,6 +532,15 @@ async function ensureInit(db){
       db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_bulb_20261223','1')"),
     ]);
   }
+  const seededCat2=await one(db,"SELECT value FROM settings WHERE key='seed_categories_20261227'").catch(()=>null);
+  if(!seededCat2){
+    await db.batch([
+      db.prepare("INSERT INTO categories(name,sort,active) SELECT 'ইলেকট্রিক ও ইলেকট্রনিক্স',9,1 WHERE NOT EXISTS(SELECT 1 FROM categories WHERE name='ইলেকট্রিক ও ইলেকট্রনিক্স')"),
+      db.prepare("INSERT INTO categories(name,sort,active) SELECT 'কাঁচাবাজার',10,1 WHERE NOT EXISTS(SELECT 1 FROM categories WHERE name='কাঁচাবাজার')"),
+      db.prepare("INSERT INTO categories(name,sort,active) SELECT 'মাছ ও মাংস',11,1 WHERE NOT EXISTS(SELECT 1 FROM categories WHERE name='মাছ ও মাংস')"),
+      db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('seed_categories_20261227','1')"),
+    ]);
+  }
   initDone=true;
 }
 
