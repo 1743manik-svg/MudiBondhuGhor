@@ -1038,7 +1038,7 @@ async function adminTab(tab) {
       body.innerHTML = r.items.map(p => `
         <div class="admin-item">
           <b>${esc(p.name)}</b> — ${variantsOf(p).map(v => esc(v.label) + ' ' + tk(varPrice(v))).join(' • ')} • স্টক ${bn(p.stock)}${p.is_sample ? ' • <b>নমুনা দাম</b>' : ''}${p.active ? '' : ' • বন্ধ'}
-          <div><button class="small-btn amber" data-pedit="${p.id}">✏️ Edit</button></div>
+          <div><button class="big-btn green" style="width:100%;margin-top:8px" data-pedit="${p.id}">✏️ এডিট করুন</button></div>
         </div>`).join('') || '<p>কোনো পণ্য নেই।</p>';
       body.querySelectorAll('[data-pedit]').forEach(el => el.onclick = () =>
         openProductEditor(r.items.find(p => p.id === +el.dataset.pedit)));
@@ -1251,7 +1251,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v64';
+const APP_VERSION = 'v65';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
