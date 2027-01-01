@@ -687,7 +687,7 @@ async function openReviews() {
           <div class="review-head"><b>${esc(rv.name)}</b><span class="review-stars">${starText(rv.stars)}</span></div>
           <p>${esc(rv.message)}</p>
           <small>${esc(String(rv.created_at || '').slice(0, 10))}</small>
-          ${isAdmin ? `<button type="button" class="small-btn review-del" data-rev-del="${rv.id}">🗑️ এই রিভিউ ডিলিট করুন</button>` : ''}
+          ${(isAdmin && isAdminPage) ? `<button type="button" class="small-btn review-del" data-rev-del="${rv.id}">🗑️ এই রিভিউ ডিলিট করুন</button>` : ''}
         </div>`).join('')
         : '<p class="hint">এখনো কোনো রিভিউ আসেনি। প্রথম রিভিউটা আপনিই দিন!</p>';
       $('#revList').querySelectorAll('[data-rev-del]').forEach(b => b.onclick = async () => {
@@ -876,6 +876,7 @@ async function showAdminPanel() {
       <button class="small-btn" id="annSave">ঘোষণা সেভ করুন</button>
       <button class="small-btn amber" id="addProductBtn">➕ নতুন পণ্য যোগ করুন (ছবিসহ)</button>
       <button class="small-btn" id="bannerEditAdminBtn">🎬 ব্যানার ভিডিও/ছবি বদলান</button>
+      <button class="small-btn" id="reviewsAdminBtn">⭐ রিভিউ দেখুন / ডিলিট করুন</button>
       <button class="small-btn ghost" id="logoutBtn">লগআউট</button>
       <div class="admin-tabs">
         <button data-tab="orders" class="active">📦 অর্ডার <span id="newOrderBadge" style="background:#e53935;color:#fff;border-radius:999px;padding:1px 9px;font-weight:700" hidden></span></button>
@@ -893,6 +894,7 @@ async function showAdminPanel() {
     };
     $('#addProductBtn').onclick = async () => { try { if (!shop || !shop.categories) await loadShop(); await openProductEditor(null); } catch (e) { toast('❌ ফর্ম খোলেনি: ' + e.message, 7000); } };
     $('#bannerEditAdminBtn').onclick = () => openBannerEditor();
+    const rb = $('#reviewsAdminBtn'); if (rb) rb.onclick = () => openReviews();
     $('#logoutBtn').onclick = async () => {
       await api('/api/admin/logout', { method: 'POST', body: '{}' }).catch(() => {});
       isAdmin = false; panel.hidden = true; $('#bannerEditBtn').hidden = true;
@@ -1251,7 +1253,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v70';
+const APP_VERSION = 'v71';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
