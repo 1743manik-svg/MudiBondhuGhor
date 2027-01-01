@@ -717,7 +717,7 @@ if (reviewBarEl) reviewBarEl.onclick = openReviews;
 loadReviewBadge();
 
 /* ---------- মডাল ---------- */
-function openModal(html) { $('#modalBox').classList.remove('detail-page','variant-sheet'); $('#modalBox').innerHTML = html; $('#modalBackdrop').hidden = false; }
+function openModal(html) { $('#modalBox').classList.remove('detail-page','variant-sheet'); $('#modalBox').innerHTML = html; $('#modalBackdrop').hidden = false; $('#modalBox').scrollTop = 0; }
 function closeModal() { $('#modalBackdrop').hidden = true; $('#modalBox').classList.remove('detail-page','variant-sheet'); }
 $('#modalBackdrop').addEventListener('click', e => { if (e.target.id === 'modalBackdrop') closeModal(); });
 
@@ -891,7 +891,7 @@ async function showAdminPanel() {
         toast('✅ ঘোষণা সেভ হয়েছে');
       } catch (e) { toast(e.message); }
     };
-    $('#addProductBtn').onclick = () => openProductEditor(null);
+    $('#addProductBtn').onclick = async () => { try { if (!shop || !shop.categories) await loadShop(); await openProductEditor(null); } catch (e) { toast('❌ ফর্ম খোলেনি: ' + e.message, 7000); } };
     $('#bannerEditAdminBtn').onclick = () => openBannerEditor();
     $('#logoutBtn').onclick = async () => {
       await api('/api/admin/logout', { method: 'POST', body: '{}' }).catch(() => {});
@@ -1251,7 +1251,7 @@ async function openProductEditor(p) {
 
 /* ---------- PWA: install + auto-update ---------- */
 // ওয়েবসাইট আপডেট হলে: sw.js-এর CACHE আর এই APP_VERSION একসঙ্গে বাড়াতে হবে (v6, v7…)
-const APP_VERSION = 'v69';
+const APP_VERSION = 'v70';
 let deferredInstall = null;
 const installBtn = $('#installBtn');
 const updateBtn = $('#updateBtn');
